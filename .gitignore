@@ -1,0 +1,39 @@
+# Python & uv
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Frontend (Stage 5)
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Environment & secrets (NEVER commit secrets)
+.env
+.env.*
+!.env.example
+
+# Local DB / Docker runtime data
+.pgdata/
+*.db
+*.sqlite*
+
+# Eval & local artifacts
+eval/runs/
+*.log
+
+# OS & Editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
