@@ -1,0 +1,57 @@
+"""Application configuration loaded from environment variables."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Typed runtime settings with secret masking."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    app_env: Literal["development", "test", "production"] = "development"
+    app_log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    app_host: str = "127.0.0.1"
+    app_port: int = Field(default=8000, ge=1, le=65535)
+
+    database_url: SecretStr = SecretStr(
+        "postgresql+psycopg://anomalydesk:anomalydesk_dev@127.0.0.1:5432/anomalydesk"
+    )
+    db_pool_size: int = Field(default=5, ge=1, le=20)
+    db_max_overflow: int = Field(default=5, ge=0, le=20)
+
+    llm_provider: Literal["deepseek", "openrouter", "ollama", "disabled"] = "disabled"
+    llm_base_url: str = "https://api.deepseek.com/v1"
+    llm_model: str = "deepseek-chat"
+    llm_api_key: SecretStr = SecretStr("")
+    llm_daily_budget_usd: Decimal = Field(default=Decimal("0.50"), ge=Decimal("0.00"))
+
+    telegram_bot_token: SecretStr = SecretStr("")
+    telegram_bot_username: str = ""
+
+    webhook_hmac_secret: SecretStr = SecretStr("dev-only-webhook-secret")
+    webhook_allowed_hosts: str = ""
+
+    sandbox_ttl_minutes: int = Field(default=60, ge=5, le=240)
+    sandbox_max_active: int = Field(default=25, ge=1, le=100)
+    sandbox_max_csv_bytes: int = Field(default=2_097_152, ge=1024, le=10_485_760)
+    sandbox_max_csv_rows: int = Field(default=10_000, ge=10, le=100_000)
+
+    @property
+    def allowed_webhook_host_list(self) -> tuple[str, ...]:
+        """Return normalized allowlist of self-hosted webhook destination hosts."""
+        if not self.webhook_allowed_hosts.strip():
+            return ()
+        return tuple(
+            host.strip().lower() for host in self.webhook_allowed_hosts.split(",") if host.strip()
+        )
