@@ -76,11 +76,10 @@ def build_sample_csv(preset: SampleCsvPreset) -> SampleCsvFile:
 
     # cp1251_semicolon: Russian Excel / 1C style Windows-1251 export with ";" and spaces
     text = (
-        "op_date;sku_code;size_code;warehouse_code;orders_count;buyouts_est_count;"
-        "returns_count;avg_price_rub;logistics_rub;storage_rub;commission_rub;"
-        "fines_rub;ad_spend_rub;tax_est_rub;stock_qty;is_oos;measured_volume_l;"
-        "currency;vat_rate_pct\n"
-        "2026-12-27;NT-SW-002;M;elektrostal;15;12;3;2 582,40;1 710,00;20,00;6 507,65;"
+        "дата;артикул;размер;склад;заказы;выкупы;возвраты;цена;логистика;"
+        "хранение;комиссия;штрафы;реклама;tax_est_rub;остаток;is_oos;"
+        "measured_volume_l;валюта;ндс\n"
+        "27.12.2026;NT-SW-002;M;elektrostal;15;12;3;2 582,40;1 710,00;20,00;6 507,65;"
         "0,00;2 788,99;3 408,77;145;false;1,728;RUB;5\n"
     )
     return SampleCsvFile(
