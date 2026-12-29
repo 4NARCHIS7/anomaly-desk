@@ -1,0 +1,29 @@
+{
+  "name": "anomalydesk-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "typecheck": "tsc --noEmit",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "check:bundle": "node scripts/check-bundle.mjs",
+    "gen:api": "uv run python -c \"import json; from backend.app.main import app; print(json.dumps(app.openapi(), ensure_ascii=False))\" | npx openapi-typescript -o src/api/schema.d.ts",
+    "check": "npm run typecheck && npm run build && npm run check:bundle"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "openapi-typescript": "^7.6.1",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
+  }
+}
