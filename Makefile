@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test check run db-up db-down
+.PHONY: install lint format typecheck test check run db-up db-down migrate seed
 
 install:
 	uv sync --group dev
@@ -27,3 +27,9 @@ db-up:
 
 db-down:
 	docker compose down
+
+migrate:
+	uv run alembic upgrade head
+
+seed:
+	uv run python -m backend.app.seed
