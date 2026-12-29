@@ -8,8 +8,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, status
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, HTTPException, status
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from backend.app import APP_NAME, APP_VERSION
@@ -135,7 +136,37 @@ def create_app(
     application.include_router(runtime.router)
     application.include_router(integrations.router)
 
+    _mount_optional_spa_static(application, cfg.static_dir)
+
     return application
+
+
+def _mount_optional_spa_static(application: FastAPI, static_dir: str) -> None:
+    """Optionally serve built React SPA assets & fallback without altering OpenAPI schema."""
+    cleaned = static_dir.strip()
+    if not cleaned:
+        return
+    root = Path(cleaned).resolve()
+    index_file = root / "index.html"
+    if not root.is_dir() or not index_file.is_file():
+        return
+
+    assets_dir = root / "assets"
+    if assets_dir.is_dir():
+        application.mount("/assets", StaticFiles(directory=assets_dir), name="spa-assets")
+    fonts_dir = root / "fonts"
+    if fonts_dir.is_dir():
+        application.mount("/fonts", StaticFiles(directory=fonts_dir), name="spa-fonts")
+
+    @application.get("/{full_path:path}", include_in_schema=False)
+    async def serve_spa_fallback(full_path: str) -> FileResponse:
+        if full_path.startswith("api/") or full_path == "api" or full_path.startswith("health"):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+        if full_path:
+            candidate = (root / full_path).resolve()
+            if candidate.is_relative_to(root) and candidate.is_file():
+                return FileResponse(candidate)
+        return FileResponse(index_file, media_type="text/html")
 
 
 app = create_app()

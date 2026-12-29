@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     app_log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     app_host: str = "127.0.0.1"
     app_port: int = Field(default=8000, ge=1, le=65535)
+    static_dir: str = ""
 
     database_url: SecretStr = SecretStr(
         "postgresql+psycopg://anomalydesk:anomalydesk_dev@127.0.0.1:5432/anomalydesk"

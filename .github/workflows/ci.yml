@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   backend-check:
-    name: Lint, Typecheck & Test (PostgreSQL 16)
+    name: Backend Lint, Typecheck, PG 16 Tests & Eval
     runs-on: ubuntu-latest
 
     services:
@@ -61,3 +61,34 @@ jobs:
 
       - name: CI Eval Release Gates (34 cases, $0 deterministic)
         run: uv run python -m eval.run
+
+  frontend-check:
+    name: Frontend Typecheck, Vite Build & Bundle/Zero-CDN Gate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: TypeScript strict check
+        working-directory: frontend
+        run: npm run typecheck
+
+      - name: Vite production build
+        working-directory: frontend
+        run: npm run build
+
+      - name: Enforce <= 120 KB JS+CSS gzip & 0 external CDN/asset URLs
+        working-directory: frontend
+        run: npm run check:bundle

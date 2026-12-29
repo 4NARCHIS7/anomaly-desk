@@ -1,0 +1,125 @@
+# Production Compose for shared 7 GB VPS (strict isolation from Meeting Copilot)
+# Budget: PG 256m + API 192m + Worker 128m = <= 576 MB peak RAM, log rotation 10m x 3
+# Zero Node.js, zero npm build, zero Ollama on VPS — pulls pre-built GHCR image only.
+
+name: anomalydesk-prod
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: anomalydesk-prod-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-anomalydesk}
+      POSTGRES_USER: ${POSTGRES_USER:-anomalydesk}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=96MB
+      - -c
+      - effective_cache_size=192MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - max_wal_size=256MB
+      - -c
+      - min_wal_size=64MB
+      - -c
+      - max_connections=40
+      - -c
+      - autovacuum_naptime=30s
+    volumes:
+      - anomalydesk_prod_pgdata:/var/lib/postgresql/data
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-anomalydesk} -d ${POSTGRES_DB:-anomalydesk}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - anomalydesk-prod-net
+
+  api:
+    image: ${ANOMALYDESK_IMAGE:?Set ANOMALYDESK_IMAGE=ghcr.io/<owner>/anomaly-desk:<tag>}
+    container_name: anomalydesk-prod-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env.prod
+    environment:
+      APP_ENV: production
+      STATIC_DIR: /app/static
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-anomalydesk}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-anomalydesk}
+    ports:
+      - "127.0.0.1:8088:8000"
+    mem_limit: 192m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2)"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+    networks:
+      - anomalydesk-prod-net
+
+  worker:
+    image: ${ANOMALYDESK_IMAGE:?Set ANOMALYDESK_IMAGE=ghcr.io/<owner>/anomaly-desk:<tag>}
+    container_name: anomalydesk-prod-worker
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env.prod
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-anomalydesk}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-anomalydesk}
+    command: ["python", "-m", "backend.app.worker"]
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - anomalydesk-prod-net
+
+  # Idempotent one-shot bootstrapper:
+  # docker compose -f docker-compose.prod.yml --profile init run --rm init
+  init:
+    image: ${ANOMALYDESK_IMAGE:?Set ANOMALYDESK_IMAGE=ghcr.io/<owner>/anomaly-desk:<tag>}
+    profiles: ["init"]
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env.prod
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-anomalydesk}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-anomalydesk}
+    command:
+      - sh
+      - -c
+      - alembic upgrade head && python -m backend.app.seed && python -m backend.app.analytics && python -m backend.app.ai
+    mem_limit: 192m
+    networks:
+      - anomalydesk-prod-net
+
+volumes:
+  anomalydesk_prod_pgdata:
+
+networks:
+  anomalydesk-prod-net:
+    driver: bridge

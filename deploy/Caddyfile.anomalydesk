@@ -1,0 +1,55 @@
+# Isolated Caddy v2 site block for AnomalyDesk on 217.30.10.236
+# Import this file from /etc/caddy/Caddyfile (NEVER modify Meeting Copilot's site block!).
+#
+# Replace anomalydesk.example.com with the real DNS hostname before reloading Caddy.
+
+anomalydesk.example.com {
+	encode zstd gzip
+
+	# Access logs with ?sandbox_token= scrubbed so short-lived SSE tokens never persist on disk
+	log {
+		output file /var/log/caddy/anomalydesk-access.log {
+			roll_size 10MiB
+			roll_keep 3
+		}
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					sandbox_token DELETE
+				}
+				request>headers>X-Sandbox-Token delete
+			}
+		}
+	}
+
+	# Strict RF-accessible CSP (0 external CDNs; all fonts/scripts/styles are same-origin)
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "geolocation=(), microphone=(), camera=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+		-Server
+	}
+
+	# Immutable browser caching for Vite hashed assets and self-hosted .woff2 fonts
+	@immutable path /assets/* /fonts/*
+	header @immutable Cache-Control "public, max-age=31536000, immutable"
+
+	# Real-time PG LISTEN/NOTIFY SSE stream — disable proxy buffering
+	@sse path /api/v1/events/stream
+	handle @sse {
+		reverse_proxy 127.0.0.1:8088 {
+			flush_interval -1
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	# API + built static React SPA served from local loopback container
+	handle {
+		reverse_proxy 127.0.0.1:8088 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+}

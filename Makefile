@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test eval warm-ai-cache check run worker db-up db-down migrate seed
+.PHONY: install lint format typecheck test eval warm-ai-cache check run worker db-up db-down migrate seed frontend-install frontend-build frontend-check gen-api
 
 install:
 	uv sync --group dev
@@ -42,3 +42,15 @@ migrate:
 
 seed:
 	uv run python -m backend.app.seed
+
+frontend-install:
+	cd frontend && npm ci --no-audit --no-fund
+
+frontend-build:
+	cd frontend && npm run build
+
+frontend-check:
+	cd frontend && npm run check
+
+gen-api:
+	cd frontend && npm run gen:api
