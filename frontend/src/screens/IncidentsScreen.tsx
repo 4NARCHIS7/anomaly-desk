@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ApiError,
   downloadExportFile,
@@ -23,24 +23,23 @@ import {
 } from "../components/ui/Icons";
 import {
   Badge,
-  Card,
   InlineAlert,
   SegmentedControl,
   SkeletonBlock,
 } from "../components/ui/Primitives";
 import {
   formatDateRangeRu,
+  formatKopeksRub,
   formatRatioPct,
   formatRub,
   isNegativeDecimal,
   isPositiveDecimal,
+  parseKopeks,
 } from "../lib/format";
 import {
   ACCOUNTING_BADGE_META,
   CHANNEL_DOT_COLORS,
   CHANNEL_MONO_LABELS,
-  INVARIANT_LABELS,
-  PROPOSED_ACTION_LABELS,
   SEVERITY_META,
   STATUS_META,
   type ChannelFilter,
@@ -61,27 +60,20 @@ const PERIOD_OPTIONS: readonly { value: "7" | "14" | "30" | "90"; label: string 
   { value: "90", label: "90 дн." },
 ];
 
-function PnlDeltaBadge({ row }: { row: OverviewPnlRow }) {
-  // For costs/COGS, lower delta (negative) is favorable; for sales/profit, positive delta is favorable
+const EQUATION_OP: Record<string, string | null> = {
+  net_sales: null,
+  cogs: "−",
+  channel_and_tax_costs: "−",
+  net_profit: "=",
+};
+
+function deltaToneClass(row: OverviewPnlRow): string {
   const isCostRow = row.key === "cogs" || row.key === "channel_and_tax_costs";
   const neg = isNegativeDecimal(row.delta_rub);
   const pos = isPositiveDecimal(row.delta_rub);
-  const favorable = isCostRow ? neg : pos;
-  const unfavorable = isCostRow ? pos : neg;
-  const color = favorable
-    ? "text-emerald-700 bg-emerald-50 border-emerald-200"
-    : unfavorable
-      ? "text-rose-700 bg-rose-50 border-rose-200"
-      : "text-slate-600 bg-slate-100 border-slate-200";
-
-  return (
-    <span
-      className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${color}`}
-    >
-      <span>{formatRub(row.delta_rub, { showSign: true })}</span>
-      {row.delta_pct && <span>({formatRatioPct(row.delta_pct, { showSign: true })})</span>}
-    </span>
-  );
+  if (isCostRow ? neg : pos) return "text-[#1F6E43]";
+  if (isCostRow ? pos : neg) return "text-[#B42318]";
+  return "text-[#52504A]";
 }
 
 export function IncidentsScreen({
@@ -105,6 +97,7 @@ export function IncidentsScreen({
   const [showCostBreakdown, setShowCostBreakdown] = useState(false);
   const [exportingFmt, setExportingFmt] = useState<ExportFormat | null>(null);
   const [localRefresh, setLocalRefresh] = useState(0);
+  const [cursorIdx, setCursorIdx] = useState<number>(0);
 
   const channelParam: ChannelCode | null = channel === "all" ? null : channel;
 
@@ -149,6 +142,60 @@ export function IncidentsScreen({
     return () => ctrl.abort();
   }, [loadAll, refreshTick, localRefresh]);
 
+  const items: readonly AnomalyListItem[] = anomaliesRes?.items ?? [];
+
+  useEffect(() => {
+    if (cursorIdx >= items.length && items.length > 0) setCursorIdx(items.length - 1);
+  }, [items.length, cursorIdx]);
+
+  // Keyboard navigation: j / k move cursor, Enter opens incident drawer
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (selectedAnomalyId || items.length === 0) return;
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      const t = ev.target;
+      if (
+        t instanceof HTMLElement &&
+        (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)
+      ) {
+        return;
+      }
+      if (ev.key === "j") {
+        ev.preventDefault();
+        setCursorIdx((i) => Math.min(items.length - 1, i + 1));
+      } else if (ev.key === "k") {
+        ev.preventDefault();
+        setCursorIdx((i) => Math.max(0, i - 1));
+      } else if (ev.key === "Enter" && !(t instanceof HTMLButtonElement) && !(t instanceof HTMLAnchorElement)) {
+        const picked = items[cursorIdx];
+        if (picked) {
+          ev.preventDefault();
+          onSelectAnomaly(picked.id);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [items, cursorIdx, selectedAnomalyId, onSelectAnomaly]);
+
+  // Exact BigInt total "Под риском сейчас" (zero JS float math!)
+  const riskSummary = useMemo(() => {
+    let totalKopeks = 0n;
+    let activeCount = 0;
+    for (const item of items) {
+      if (item.is_abstention) continue;
+      if (["dismissed", "resolved", "abstained"].includes(item.status)) continue;
+      if (item.estimated_impact_rub) {
+        const k = parseKopeks(item.estimated_impact_rub);
+        if (k < 0n) {
+          totalKopeks += k;
+          activeCount += 1;
+        }
+      }
+    }
+    return { totalKopeks, activeCount };
+  }, [items]);
+
   const handleListExport = async (fmt: ExportFormat) => {
     setExportingFmt(fmt);
     try {
@@ -167,38 +214,40 @@ export function IncidentsScreen({
   const accMeta = overview
     ? (ACCOUNTING_BADGE_META[overview.accounting_badge] ?? ACCOUNTING_BADGE_META.mixed)
     : null;
-  const items: readonly AnomalyListItem[] = anomaliesRes?.items ?? [];
+  const costRow = overview?.pnl_summary.rows.find((r) => r.key === "channel_and_tax_costs");
 
   return (
-    <div className="space-y-4">
-      {/* Control Strip: Channel + Period + Accounting Contour Badge */}
-      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+    <div className="space-y-3">
+      {/* Compact single-row filter & accounting contour bar */}
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <SegmentedControl
             ariaLabel="Фильтр каналов"
             options={CHANNEL_OPTIONS}
             value={channel}
             onChange={setChannel}
+            size="xs"
           />
           <SegmentedControl
             ariaLabel="Период анализа"
             options={PERIOD_OPTIONS}
             value={days}
             onChange={setDays}
+            size="xs"
           />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {overview && accMeta && (
-            <Badge tone={accMeta.tone} title={accMeta.hint} className="py-1">
-              <span>Контур: {accMeta.label}</span>
+            <Badge tone={accMeta.tone} title={accMeta.hint}>
+              <span>{accMeta.label}</span>
               <span className="font-mono text-[10px] opacity-80">
-                (откр. когорты {formatRatioPct(overview.open_cohort_share_pct, { decimals: 0 })})
+                · {accMeta.token} ({formatRatioPct(overview.open_cohort_share_pct, { decimals: 0 })})
               </span>
             </Badge>
           )}
           {overview && (
-            <span className="text-xs text-slate-500 tabular-nums">
+            <span className="text-[11px] text-[#52504A] tabular-nums whitespace-nowrap">
               {formatDateRangeRu(overview.period_start, overview.period_end)}
             </span>
           )}
@@ -206,7 +255,7 @@ export function IncidentsScreen({
             type="button"
             onClick={() => setLocalRefresh((n) => n + 1)}
             aria-label="Обновить данные"
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="ml-btn ml-btn-ghost ml-btn-sm ml-touch"
           >
             <IconRefresh size={13} />
             <span className="hidden sm:inline">Обновить</span>
@@ -216,268 +265,350 @@ export function IncidentsScreen({
 
       {errorMsg && <InlineAlert tone="crimson">{errorMsg}</InlineAlert>}
 
-      {/* 4 Classic P&L Facade Rows */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {loading && !overview
-          ? Array.from({ length: 4 }).map((_, i) => (
-              <Card key={i} className="p-4 space-y-2">
-                <SkeletonBlock className="h-3.5 w-28" />
-                <SkeletonBlock className="h-7 w-40" />
-                <SkeletonBlock className="h-4 w-32" />
-              </Card>
-            ))
-          : overview?.pnl_summary.rows.map((row) => {
-              const isNetProfit = row.key === "net_profit";
-              const isChannelCosts = row.key === "channel_and_tax_costs";
-              return (
-                <Card
-                  key={row.key}
-                  className={`p-4 flex flex-col justify-between gap-2 ${
-                    isNetProfit ? "ring-1 ring-indigo-200/80 bg-gradient-to-b from-white to-indigo-50/25" : ""
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-xs font-medium text-slate-600">{row.label_ru}</span>
-                    {isNetProfit && row.margin_pct && (
-                      <Badge
-                        tone={isNegativeDecimal(row.margin_pct) ? "crimson" : "emerald"}
-                        className="font-mono tabular-nums"
-                      >
-                        маржа {formatRatioPct(row.margin_pct)}
-                      </Badge>
-                    )}
-                  </div>
-
+      {/* Unified 4-cell P&L Equation Strip (aligned baselines, zero shadows) + Risk Anchor bar */}
+      <section aria-label="Сводка P&L и сумма под риском" className="ml-sheet">
+        <div className="ml-hairline-grid !border-0 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+          {loading && !overview
+            ? Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="bg-white px-4 py-3 space-y-1.5">
+                  <SkeletonBlock className="h-3 w-24" />
+                  <SkeletonBlock className="h-6 w-36" />
+                  <SkeletonBlock className="h-3.5 w-28" />
+                </div>
+              ))
+            : overview?.pnl_summary.rows.map((row) => {
+                const isNetProfit = row.key === "net_profit";
+                const op = EQUATION_OP[row.key] ?? null;
+                return (
                   <div
-                    className={`text-xl sm:text-[22px] font-bold tracking-tight tabular-nums ${
-                      isNetProfit && isNegativeDecimal(row.current_rub)
-                        ? "text-rose-700"
-                        : "text-slate-950"
+                    key={row.key}
+                    className={`relative flex flex-col justify-between px-4 py-2.5 min-h-[82px] ${
+                      isNetProfit ? "bg-[#F8F7F3]" : "bg-white"
                     }`}
                   >
-                    {formatRub(row.current_rub)}
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <PnlDeltaBadge row={row} />
-                    <span className="text-[11px] text-slate-400 tabular-nums">
-                      было {formatRub(row.previous_rub)}
-                    </span>
-                  </div>
-
-                  {isChannelCosts && row.cost_breakdown && (
-                    <div className="border-t border-slate-100 pt-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowCostBreakdown((v) => !v)}
-                        className="flex w-full items-center justify-between text-[11px] font-medium text-indigo-700 hover:text-indigo-900"
+                    {op && (
+                      <span
+                        aria-hidden="true"
+                        className="hidden lg:flex absolute -left-[9px] top-1/2 -translate-y-1/2 h-[18px] w-[18px] items-center justify-center rounded-full border border-[#C9C6BC] bg-[#F4F3EF] font-mono text-[11px] font-bold text-[#52504A] z-10"
                       >
-                        <span>Детализация расходов (без COGS)</span>
-                        <IconChevronDown
-                          size={14}
-                          className={`transition-transform ${showCostBreakdown ? "rotate-180" : ""}`}
-                        />
-                      </button>
-                      {showCostBreakdown && (
-                        <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] tabular-nums">
-                          {(
-                            [
-                              ["Логистика", row.cost_breakdown.logistics_rub],
-                              ["Хранение", row.cost_breakdown.storage_rub],
-                              ["Комиссия", row.cost_breakdown.commission_rub],
-                              ["Штрафы", row.cost_breakdown.fines_rub],
-                              ["Реклама (DRR)", row.cost_breakdown.ad_spend_rub],
-                              ["Налоги (УСН+НДС)", row.cost_breakdown.tax_est_rub],
-                            ] as const
-                          ).map(([lbl, val]) => (
-                            <div key={lbl} className="flex items-center justify-between gap-1">
-                              <dt className="text-slate-500">{lbl}</dt>
-                              <dd className="font-mono font-medium text-slate-800">
-                                {formatRub(val)}
-                              </dd>
-                            </div>
-                          ))}
-                        </dl>
+                        {op}
+                      </span>
+                    )}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="ml-kicker truncate">{row.label_ru}</span>
+                      {isNetProfit && row.margin_pct && (
+                        <span
+                          className={`font-mono text-[10px] font-semibold tabular-nums whitespace-nowrap ${
+                            isNegativeDecimal(row.margin_pct)
+                              ? "text-[#B42318]"
+                              : "text-[#1F6E43]"
+                          }`}
+                        >
+                          маржа {formatRatioPct(row.margin_pct)}
+                        </span>
                       )}
                     </div>
-                  )}
-                </Card>
-              );
-            })}
-      </div>
 
-      {/* Profit Timeseries SVG Chart */}
-      <Card className="p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">
-              Динамика чистой прибыли, промо-окна и инциденты
-            </h2>
-            <p className="text-xs text-slate-500">
-              100% SQL + Decimal · OOS и промо-пики РФ учитываются детектором MAD/DOW
-            </p>
+                    <div
+                      className={`text-[21px] font-bold leading-tight tracking-[-0.02em] tabular-nums ${
+                        isNetProfit && isNegativeDecimal(row.current_rub)
+                          ? "text-[#B42318]"
+                          : "text-[#141413]"
+                      }`}
+                    >
+                      {formatRub(row.current_rub)}
+                    </div>
+
+                    <div className="flex items-baseline justify-between gap-2 text-[11px] tabular-nums">
+                      <span className={`font-semibold whitespace-nowrap ${deltaToneClass(row)}`}>
+                        {formatRub(row.delta_rub, { showSign: true })}
+                        {row.delta_pct && (
+                          <span className="ml-1 font-medium opacity-85">
+                            ({formatRatioPct(row.delta_pct, { showSign: true })})
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-[#78756D] whitespace-nowrap truncate">
+                        пред. {formatRub(row.previous_rub)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+        </div>
+
+        {/* Dedicated aligned footer bar: Risk Anchor (BigInt) + Cost Breakdown toggle */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E0D8] bg-[#F8F7F3] px-4 py-1.5 text-[11px]">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 tabular-nums">
+            <span className="ml-kicker">Под риском сейчас</span>
+            <span
+              className={`text-[13px] font-bold ${
+                riskSummary.totalKopeks < 0n ? "text-[#B42318]" : "text-[#1F6E43]"
+              }`}
+            >
+              {riskSummary.totalKopeks < 0n
+                ? formatKopeksRub(riskSummary.totalKopeks)
+                : "0 ₽"}
+            </span>
+            <span className="ml-mono-token">
+              {riskSummary.activeCount} активн. инц. · BigInt
+            </span>
+          </div>
+
+          {costRow?.cost_breakdown && (
+            <button
+              type="button"
+              onClick={() => setShowCostBreakdown((v) => !v)}
+              aria-expanded={showCostBreakdown}
+              className="inline-flex items-center gap-1 font-medium text-[#0D4F55] hover:underline cursor-pointer"
+            >
+              <span>Детализация расходов (без COGS)</span>
+              <IconChevronDown
+                size={13}
+                className={`transition-transform ${showCostBreakdown ? "rotate-180" : ""}`}
+              />
+            </button>
+          )}
+        </div>
+
+        {showCostBreakdown && costRow?.cost_breakdown && (
+          <dl className="ml-hairline-grid !border-x-0 !border-b-0 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 text-[11px] tabular-nums">
+            {(
+              [
+                ["Логистика", costRow.cost_breakdown.logistics_rub],
+                ["Хранение", costRow.cost_breakdown.storage_rub],
+                ["Комиссия", costRow.cost_breakdown.commission_rub],
+                ["Штрафы", costRow.cost_breakdown.fines_rub],
+                ["Реклама (DRR)", costRow.cost_breakdown.ad_spend_rub],
+                ["Налоги (УСН+НДС)", costRow.cost_breakdown.tax_est_rub],
+              ] as const
+            ).map(([lbl, val]) => (
+              <div key={lbl} className="bg-white px-3 py-2 flex items-baseline justify-between gap-2">
+                <dt className="text-[#52504A] truncate">{lbl}</dt>
+                <dd className="font-semibold text-[#141413] whitespace-nowrap">{formatRub(val)}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </section>
+
+      {/* ResizeObserver Profit Timeseries Chart with Incident Swimlanes */}
+      <section className="ml-sheet px-4 py-2.5">
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <h1 className="text-[13px] font-bold text-[#141413]">
+              Дневная прибыль, выручка и дорожки инцидентов
+            </h1>
+            <span className="ml-mono-token">MAD/DOW · OOS · Decimal</span>
           </div>
           {overview && overview.is_sandbox && (
             <Badge tone="indigo">
-              CoW дельт в песочнице: {overview.sandbox_override_count}
+              CoW дельт: <span className="font-mono">{overview.sandbox_override_count}</span>
             </Badge>
           )}
         </div>
 
         {loading && !overview ? (
-          <SkeletonBlock className="h-56 w-full rounded-lg" />
+          <SkeletonBlock className="h-[180px] w-full" />
         ) : overview ? (
           <ProfitTimeseriesChart
             points={overview.timeseries}
+            selectedAnomalyId={selectedAnomalyId}
             onSelectAnomaly={(id) => onSelectAnomaly(id)}
           />
         ) : null}
-      </Card>
+      </section>
 
-      {/* Incident Feed */}
-      <Card className="overflow-hidden">
-        <div className="flex flex-col gap-2.5 border-b border-[#E2E6EC] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-bold text-slate-900">
-                Лента инцидентов и честный Abstention
-              </h2>
-              <Badge tone="slate" className="font-mono tabular-nums">
-                {items.length}
-              </Badge>
-            </div>
-            <p className="text-xs text-slate-500">
-              Отсортировано по финансовым потерям в ₽ · клик открывает Waterfall, Shapley,{" "}
-              <code className="font-mono text-indigo-700">{`{{F_id}}`}</code> и Telegram HITL
-            </p>
+      {/* Flat Mineral Ledger Incident Feed (6–8 rows visible above 1440×900 fold) */}
+      <section className="ml-sheet overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E0D8] px-4 py-2">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <h2 className="text-[13px] font-bold text-[#141413]">Реестр инцидентов</h2>
+            <span className="ml-mono-token tabular-nums">{items.length} записей</span>
+            <span className="hidden lg:inline ml-mono-token">· j/k навигация · Enter открыть</span>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <span className="text-[11px] text-slate-500">Экспорт списка:</span>
+          <div className="flex items-center gap-1">
+            <span className="hidden sm:inline text-[11px] text-[#78756D] mr-1">Экспорт:</span>
             {(["csv", "xlsx", "md"] as const).map((fmt) => (
               <button
                 key={fmt}
                 type="button"
                 disabled={exportingFmt !== null}
                 onClick={() => void handleListExport(fmt)}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[11px] font-medium uppercase text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                className="ml-btn ml-btn-ghost ml-btn-sm font-mono uppercase"
               >
-                <IconDownload size={12} />
+                <IconDownload size={11} />
                 <span>{exportingFmt === fmt ? "…" : fmt}</span>
               </button>
             ))}
           </div>
         </div>
 
+        {/* Column Header (Desktop) */}
+        <div className="hidden md:grid md:grid-cols-[120px_76px_minmax(0,1fr)_96px_150px_132px_20px] items-center gap-3 border-b border-[#E2E0D8] bg-[#F8F7F3] px-4 py-1.5 ml-kicker">
+          <span>Статус</span>
+          <span>Канал</span>
+          <span>Инцидент / инвариант</span>
+          <span>Период</span>
+          <span>SKU / склад</span>
+          <span className="text-right">Потери / эффект</span>
+          <span aria-hidden="true" />
+        </div>
+
         {loading && items.length === 0 ? (
-          <div className="p-4 space-y-2.5">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <SkeletonBlock key={i} className="h-16 w-full rounded-lg" />
+          <div className="divide-y divide-[#E2E0D8]">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="px-4 py-3">
+                <SkeletonBlock className="h-4 w-full" />
+              </div>
             ))}
           </div>
         ) : items.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-500">
+          <div className="px-4 py-8 text-center text-xs text-[#78756D]">
             Для выбранного канала активных инцидентов нет.
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
-            {items.map((item) => {
+          <div className="divide-y divide-[#E2E0D8]">
+            {items.map((item, idx) => {
               const sev = SEVERITY_META[item.severity] ?? {
                 label: item.severity,
                 tone: "slate" as const,
-                dot: "#64748B",
+                dot: "#78756D",
               };
               const st = STATUS_META[item.status] ?? {
                 label: item.status,
+                token: item.status,
                 tone: "slate" as const,
               };
               const isSelected = selectedAnomalyId === item.id;
+              const isCursor = !selectedAnomalyId && idx === cursorIdx;
+              const rowBg = isSelected
+                ? "bg-[#E6EFEF]/80 shadow-[inset_2px_0_0_#0D4F55]"
+                : isCursor
+                  ? "bg-[#F8F7F3] md:shadow-[inset_2px_0_0_#0D4F55]"
+                  : item.is_abstention
+                    ? "bg-[#F4F3EF]/45 hover:bg-[#ECEAE3]/60"
+                    : "bg-white hover:bg-[#F8F7F3]";
+
               return (
                 <button
                   key={item.id}
                   type="button"
+                  onMouseEnter={() => setCursorIdx(idx)}
                   onClick={() => onSelectAnomaly(item.id)}
-                  className={`flex w-full flex-col gap-2 px-4 py-3.5 text-left transition-colors sm:flex-row sm:items-center sm:justify-between ${
-                    isSelected
-                      ? "bg-indigo-50/70"
-                      : item.is_abstention
-                        ? "bg-slate-50/60 hover:bg-slate-100/70"
-                        : "bg-white hover:bg-slate-50/90"
-                  }`}
+                  className={`w-full text-left px-4 py-2 md:py-0 md:min-h-[42px] transition-colors cursor-pointer ${rowBg}`}
                 >
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    {/* Layer 1: Severity + Status + Channel + CoW */}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge tone={sev.tone}>{sev.label}</Badge>
-                      <Badge tone={st.tone}>{st.label}</Badge>
-                      <span className="ml-badge ml-badge-neutral font-mono">
+                  {/* Desktop flat 6-col ledger row */}
+                  <div className="hidden md:grid md:grid-cols-[120px_76px_minmax(0,1fr)_96px_150px_132px_20px] items-center gap-3">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="h-2 w-2 rounded-full shrink-0"
+                        style={{ backgroundColor: item.is_abstention ? "#78756D" : sev.dot }}
+                        title={sev.label}
+                      />
+                      <span className="text-[12px] font-medium text-[#141413] truncate">
+                        {item.is_abstention ? "Недостаточно" : st.label}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 font-mono text-[11px] font-medium text-[#52504A] whitespace-nowrap">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: CHANNEL_DOT_COLORS[item.channel_code] ?? "#78756D" }}
+                      />
+                      <span>{CHANNEL_MONO_LABELS[item.channel_code] ?? item.channel_code}</span>
+                    </div>
+
+                    <div className="flex items-baseline gap-2 min-w-0">
+                      <span className="text-[13px] font-medium text-[#141413] truncate">
+                        {item.title_ru}
+                      </span>
+                      <span className="ml-mono-token shrink-0">
+                        {item.is_abstention ? "abstention" : (item.invariant_code ?? item.anomaly_kind)}
+                      </span>
+                      {item.sandbox_id && (
+                        <span className="ml-badge ml-badge-accent !py-0 font-mono shrink-0">CoW</span>
+                      )}
+                    </div>
+
+                    <span className="text-[11px] text-[#52504A] tabular-nums whitespace-nowrap">
+                      {formatDateRangeRu(item.period_start, item.period_end)}
+                    </span>
+
+                    <span className="ml-mono-token truncate">
+                      {item.sku_code ?? "—"}
+                      {item.warehouse_code ? ` · ${item.warehouse_code}` : ""}
+                    </span>
+
+                    <div className="text-right tabular-nums whitespace-nowrap">
+                      {item.is_abstention ? (
+                        <span className="ml-mono-token">abstention</span>
+                      ) : (
                         <span
-                          className="h-1.5 w-1.5 rounded-full shrink-0"
+                          className={`text-[13px] font-semibold ${
+                            isNegativeDecimal(item.estimated_impact_rub)
+                              ? "text-[#B42318]"
+                              : "text-[#1F6E43]"
+                          }`}
+                        >
+                          {formatRub(item.estimated_impact_rub, { showSign: true })}
+                        </span>
+                      )}
+                    </div>
+
+                    <IconChevronRight size={14} className="text-[#78756D] justify-self-end" />
+                  </div>
+
+                  {/* Mobile compact 2-line ledger card (360px safe, >=44px target) */}
+                  <div className="flex flex-col gap-1 py-1 md:hidden min-h-[44px] justify-center">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className="h-2 w-2 rounded-full shrink-0"
+                          style={{ backgroundColor: item.is_abstention ? "#78756D" : sev.dot }}
+                        />
+                        <span className="text-[13px] font-semibold text-[#141413] leading-snug truncate">
+                          {item.title_ru}
+                        </span>
+                      </div>
+                      <span
+                        className={`text-[13px] font-semibold tabular-nums whitespace-nowrap shrink-0 ${
+                          item.is_abstention
+                            ? "text-[#78756D]"
+                            : isNegativeDecimal(item.estimated_impact_rub)
+                              ? "text-[#B42318]"
+                              : "text-[#1F6E43]"
+                        }`}
+                      >
+                        {item.is_abstention
+                          ? "—"
+                          : formatRub(item.estimated_impact_rub, { showSign: true })}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#52504A]">
+                      <span className="inline-flex items-center gap-1 font-mono">
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
                           style={{ backgroundColor: CHANNEL_DOT_COLORS[item.channel_code] ?? "#78756D" }}
                         />
                         {CHANNEL_MONO_LABELS[item.channel_code] ?? item.channel_code}
                       </span>
-                      {item.invariant_code && (
-                        <Badge tone="slate">
-                          {INVARIANT_LABELS[item.invariant_code] ?? item.invariant_code}
-                        </Badge>
-                      )}
-                      {item.sandbox_id && <Badge tone="indigo">Песочница CoW</Badge>}
+                      <span className="ml-mono-token">
+                        {item.is_abstention ? "abstention" : (item.invariant_code ?? item.anomaly_kind)}
+                      </span>
+                      <span className="tabular-nums">
+                        {formatDateRangeRu(item.period_start, item.period_end)}
+                      </span>
+                      {item.sku_code && <span className="ml-mono-token">{item.sku_code}</span>}
                     </div>
-
-                    {/* Title */}
-                    <div className="text-[13px] sm:text-sm font-semibold text-slate-900 leading-snug">
-                      {item.title_ru}
-                    </div>
-
-                    {/* Layer 2: SKU / Warehouse / Date / Bounded Action */}
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500">
-                      <span>{formatDateRangeRu(item.period_start, item.period_end)}</span>
-                      {item.sku_code && (
-                        <span className="font-mono text-slate-700">
-                          {item.sku_code}
-                          {item.size_code ? ` (${item.size_code})` : ""}
-                        </span>
-                      )}
-                      {item.warehouse_code && <span>Склад: {item.warehouse_code}</span>}
-                      {item.proposed_action && (
-                        <span className="text-slate-600">
-                          → {PROPOSED_ACTION_LABELS[item.proposed_action] ?? item.proposed_action}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Right Impact Column */}
-                  <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end sm:justify-center shrink-0 pt-1 sm:pt-0 border-t border-slate-100 sm:border-t-0">
-                    <div className="text-left sm:text-right">
-                      {item.is_abstention ? (
-                        <span className="text-xs font-medium text-slate-500">
-                          Недостаточно данных
-                        </span>
-                      ) : (
-                        <div
-                          className={`font-mono text-sm sm:text-[15px] font-bold tabular-nums ${
-                            isNegativeDecimal(item.estimated_impact_rub)
-                              ? "text-rose-700"
-                              : "text-emerald-700"
-                          }`}
-                        >
-                          {formatRub(item.estimated_impact_rub, { showSign: true })}
-                        </div>
-                      )}
-                      <div className="font-mono text-[10px] text-slate-400">
-                        v{item.version} · {item.has_fact_ledger ? "FactLedger ✓" : "SQL"}
-                      </div>
-                    </div>
-                    <IconChevronRight size={16} className="text-slate-400" />
                   </div>
                 </button>
               );
             })}
           </div>
         )}
-      </Card>
+      </section>
 
       {/* Investigation Drawer / Mobile Bottom Sheet */}
       {selectedAnomalyId && (

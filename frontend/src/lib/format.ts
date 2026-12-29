@@ -66,6 +66,19 @@ export function parseKopeks(raw: string | null | undefined): bigint {
   return rounded.negative ? -mag : mag;
 }
 
+/** Format an integer kopek total (BigInt) as RUB with zero floating-point math. */
+export function formatKopeksRub(
+  kopeks: bigint,
+  options: { decimals?: 0 | 2; showSign?: boolean } = {},
+): string {
+  const neg = kopeks < 0n;
+  const abs = neg ? -kopeks : kopeks;
+  const intPart = (abs / 100n).toString();
+  const fracPart = (abs % 100n).toString().padStart(2, "0");
+  const raw = `${neg ? "-" : ""}${intPart}.${fracPart}`;
+  return formatRub(raw, options);
+}
+
 /** Parse a Decimal string to a finite chart coordinate number (for SVG geometry ONLY, never math). */
 export function toSvgNumber(raw: string | null | undefined): number {
   const kopeks = parseKopeks(raw);

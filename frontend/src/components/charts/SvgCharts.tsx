@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   OverviewTimeseriesPoint,
   ShapleyPayload,
   WaterfallPayload,
 } from "../../api/types";
 import {
+  formatDateRangeRu,
   formatDateRu,
   formatRatioPct,
   formatRub,
@@ -14,188 +15,263 @@ import {
 } from "../../lib/format";
 import { PROMO_LABELS, SEVERITY_META } from "../../lib/labels";
 
+interface SwimlaneIncident {
+  anomalyId: string;
+  title: string;
+  severity: string;
+  isAbstention: boolean;
+  startIdx: number;
+  endIdx: number;
+  startDate: string;
+  endDate: string;
+  lane: number;
+}
+
 /**
- * Custom zero-dependency Inline SVG daily Net Profit + Promo + Anomaly Marker chart.
- * Crisp at 1440px and 360px, keyboard/click accessible, zero canvas overhead.
+ * Custom zero-dependency ResizeObserver Inline SVG daily Net Profit chart.
+ * - 1:1 CSS px rendering (axis labels stay 10–11px even on 360px phones).
+ * - Crisp ink line (#141413), zero gradients, micro revenue sparkline.
+ * - Non-overlapping swimlane tracks so every single incident is visible & clickable.
  */
 export function ProfitTimeseriesChart({
   points,
+  selectedAnomalyId,
   onSelectAnomaly,
 }: {
   points: readonly OverviewTimeseriesPoint[];
+  selectedAnomalyId?: string | null;
   onSelectAnomaly: (anomalyId: string) => void;
 }) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(760);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [hoveredAnomalyId, setHoveredAnomalyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const measure = () => {
+      const next = Math.floor(el.getBoundingClientRect().width);
+      if (next > 120) setContainerWidth(next);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   if (points.length === 0) {
     return (
-      <div className="flex h-48 items-center justify-center rounded-lg border border-dashed border-slate-200 text-xs text-slate-500">
+      <div
+        ref={wrapRef}
+        className="flex h-36 items-center justify-center border border-dashed border-[#C9C6BC] bg-[#F4F3EF]/50 text-xs text-[#78756D]"
+      >
         Нет дневных данных за выбранный период
       </div>
     );
   }
 
-  const width = 760;
-  const height = 232;
-  const padL = 62;
-  const padR = 16;
-  const padT = 24;
-  const padB = 34;
-  const plotW = width - padL - padR;
-  const plotH = height - padT - padB;
+  const isCompact = containerWidth < 460;
+  const width = Math.max(260, containerWidth);
+  const padL = isCompact ? 46 : 56;
+  const padR = isCompact ? 8 : 14;
+  const padT = 18;
+  const profitH = isCompact ? 96 : 92;
+  const revGap = 8;
+  const revH = 18;
+
+  // Build unique incident spans across all visible days and pack into non-overlapping lanes
+  const spanMap = new Map<string, Omit<SwimlaneIncident, "lane">>();
+  points.forEach((pt, idx) => {
+    for (const marker of pt.anomaly_markers) {
+      const existing = spanMap.get(marker.anomaly_id);
+      if (!existing) {
+        spanMap.set(marker.anomaly_id, {
+          anomalyId: marker.anomaly_id,
+          title: marker.title_ru,
+          severity: marker.severity,
+          isAbstention: marker.is_abstention,
+          startIdx: idx,
+          endIdx: idx,
+          startDate: pt.op_date,
+          endDate: pt.op_date,
+        });
+      } else {
+        existing.startIdx = Math.min(existing.startIdx, idx);
+        existing.endIdx = Math.max(existing.endIdx, idx);
+        if (pt.op_date < existing.startDate) existing.startDate = pt.op_date;
+        if (pt.op_date > existing.endDate) existing.endDate = pt.op_date;
+      }
+    }
+  });
+
+  const sortedSpans = Array.from(spanMap.values()).sort(
+    (a, b) => a.startIdx - b.startIdx || b.endIdx - b.startIdx - (a.endIdx - a.startIdx) || a.anomalyId.localeCompare(b.anomalyId),
+  );
+  const laneEndIdx: number[] = [];
+  const swimlanes: SwimlaneIncident[] = sortedSpans.map((sp) => {
+    let lane = laneEndIdx.findIndex((lastEnd) => lastEnd + 1 < sp.startIdx);
+    if (lane === -1) {
+      lane = laneEndIdx.length;
+      laneEndIdx.push(sp.endIdx);
+    } else {
+      laneEndIdx[lane] = sp.endIdx;
+    }
+    return { ...sp, lane };
+  });
+
+  const laneCount = laneEndIdx.length;
+  const lanePitch = isCompact ? 11 : 9;
+  const laneGapTop = laneCount > 0 ? 8 : 0;
+  const swimH = laneCount > 0 ? laneCount * lanePitch + 2 : 0;
+  const axisH = 20;
+
+  const revTop = padT + profitH + revGap;
+  const swimTop = revTop + revH + laneGapTop;
+  const height = swimTop + swimH + axisH;
+
+  const plotW = Math.max(120, width - padL - padR);
+  const colW = points.length > 1 ? plotW / (points.length - 1) : plotW;
 
   const profitVals = points.map((p) => toSvgNumber(p.net_profit_rub));
   const rawMin = Math.min(...profitVals, 0);
   const rawMax = Math.max(...profitVals, 1000);
   const span = Math.max(rawMax - rawMin, 1000);
-  const yMin = rawMin - span * 0.14;
-  const yMax = rawMax + span * 0.16;
+  const yMin = rawMin - span * 0.1;
+  const yMax = rawMax + span * 0.12;
+
+  const revVals = points.map((p) => Math.max(0, toSvgNumber(p.net_sales_rub)));
+  const maxRev = Math.max(1, ...revVals);
 
   const xFor = (idx: number): number =>
     points.length === 1 ? padL + plotW / 2 : padL + (idx / (points.length - 1)) * plotW;
-  const yFor = (val: number): number => padT + ((yMax - val) / (yMax - yMin)) * plotH;
+  const yFor = (val: number): number => padT + ((yMax - val) / (yMax - yMin)) * profitH;
 
   const zeroY = yFor(0);
-
   const linePath = points
-    .map((pt, i) => `${i === 0 ? "M" : "L"} ${xFor(i).toFixed(1)} ${yFor(toSvgNumber(pt.net_profit_rub)).toFixed(1)}`)
+    .map(
+      (pt, i) =>
+        `${i === 0 ? "M" : "L"} ${xFor(i).toFixed(1)} ${yFor(toSvgNumber(pt.net_profit_rub)).toFixed(1)}`,
+    )
     .join(" ");
 
-  const firstX = xFor(0).toFixed(1);
-  const lastX = xFor(points.length - 1).toFixed(1);
-  const clampedZeroY = Math.max(padT, Math.min(padT + plotH, zeroY));
-  const areaPath = `${linePath} L ${lastX} ${clampedZeroY.toFixed(1)} L ${firstX} ${clampedZeroY.toFixed(1)} Z`;
+  const ticks = [0, 0.5, 1].map((t) => ({
+    val: yMin + (yMax - yMin) * (1 - t),
+    y: padT + profitH * t,
+  }));
 
-  // 4 horizontal grid ticks
-  const ticks = [0, 0.33, 0.66, 1].map((t) => {
-    const val = yMin + (yMax - yMin) * (1 - t);
-    return { val, y: padT + plotH * t };
-  });
-
-  // Group contiguous promo days into shaded bands
+  // Group contiguous promo days
   const promoBands: { startIdx: number; endIdx: number; code: string }[] = [];
   for (let i = 0; i < points.length; i += 1) {
     const pt = points[i];
     if (!pt || !pt.is_promo) continue;
     const code = pt.promo_code ?? "promo";
     const prev = promoBands[promoBands.length - 1];
-    if (prev && prev.endIdx === i - 1 && prev.code === code) {
-      prev.endIdx = i;
-    } else {
-      promoBands.push({ startIdx: i, endIdx: i, code });
-    }
+    if (prev && prev.endIdx === i - 1 && prev.code === code) prev.endIdx = i;
+    else promoBands.push({ startIdx: i, endIdx: i, code });
   }
 
-  // Deduplicate anomaly pins: place one clickable pin at the worst profit day inside each incident span
-  const anomalyPins: {
-    anomalyId: string;
-    title: string;
-    severity: string;
-    isAbstention: boolean;
-    idx: number;
-    x: number;
-    y: number;
-  }[] = [];
-  const seenAnomaly = new Map<string, { idx: number; minProfit: number; title: string; severity: string; isAbstention: boolean }>();
-  points.forEach((pt, idx) => {
-    const pVal = toSvgNumber(pt.net_profit_rub);
-    for (const marker of pt.anomaly_markers) {
-      const existing = seenAnomaly.get(marker.anomaly_id);
-      if (!existing || pVal < existing.minProfit) {
-        seenAnomaly.set(marker.anomaly_id, {
-          idx,
-          minProfit: pVal,
-          title: marker.title_ru,
-          severity: marker.severity,
-          isAbstention: marker.is_abstention,
-        });
-      }
-    }
-  });
-  for (const [anomalyId, info] of seenAnomaly.entries()) {
-    anomalyPins.push({
-      anomalyId,
-      title: info.title,
-      severity: info.severity,
-      isAbstention: info.isAbstention,
-      idx: info.idx,
-      x: xFor(info.idx),
-      y: yFor(info.minProfit),
-    });
-  }
-
-  // Pick 5–6 readable X-axis labels
-  const step = Math.max(1, Math.ceil(points.length / 6));
+  // Pick crisp non-overlapping X-axis tick indices based on pixel width
+  const desiredLabels = isCompact ? 3 : width < 760 ? 5 : 7;
+  const step = Math.max(1, Math.ceil((points.length - 1) / Math.max(1, desiredLabels - 1)));
   const xLabelIndices: number[] = [];
-  for (let i = 0; i < points.length; i += step) {
-    xLabelIndices.push(i);
-  }
-  if (xLabelIndices[xLabelIndices.length - 1] !== points.length - 1) {
-    xLabelIndices.push(points.length - 1);
+  for (let i = 0; i < points.length; i += step) xLabelIndices.push(i);
+  const lastIdx = points.length - 1;
+  if (xLabelIndices[xLabelIndices.length - 1] !== lastIdx) {
+    if (lastIdx - (xLabelIndices[xLabelIndices.length - 1] ?? 0) < step * 0.45 && xLabelIndices.length > 1) {
+      xLabelIndices.pop();
+    }
+    xLabelIndices.push(lastIdx);
   }
 
-  const activePoint = hoveredIdx !== null ? points[hoveredIdx] ?? null : null;
-  const colW = points.length > 1 ? plotW / (points.length - 1) : plotW;
+  const activePoint = hoveredIdx !== null ? (points[hoveredIdx] ?? null) : null;
+  const activeLane = hoveredAnomalyId
+    ? (swimlanes.find((s) => s.anomalyId === hoveredAnomalyId) ?? null)
+    : null;
 
   return (
-    <div className="relative">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-            <span className="h-2 w-2 rounded-full bg-indigo-600" />
-            Чистая прибыль (₽/день)
+    <div ref={wrapRef} className="w-full min-w-0">
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#52504A]">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="inline-flex items-center gap-1.5 font-medium text-[#141413]">
+            <span className="h-[2px] w-3 bg-[#141413] inline-block" />
+            Чистая прибыль
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-amber-100 border border-amber-300" />
-            Промо РФ (11.11 / ЧП)
+            <span className="h-2 w-2.5 bg-[#C9C6BC] inline-block" />
+            Выручка
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-rose-600 ring-2 ring-rose-100" />
-            Точка инцидента (клик → карточка)
+            <span className="h-2 w-2.5 bg-[#F6EFE2] border border-[#E2CEAC] inline-block" />
+            Промо РФ
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-[3px] w-3 bg-[#B42318] inline-block" />
+            Инциденты ({swimlanes.length})
           </span>
         </div>
-        {activePoint ? (
-          <div className="flex flex-wrap items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-800 tabular-nums">
-            <span className="font-semibold">{formatDateRu(activePoint.op_date)}</span>
-            <span>
-              Прибыль:{" "}
-              <strong
+
+        <div className="min-h-[18px] text-[11px] tabular-nums">
+          {activeLane ? (
+            <span className="inline-flex items-center gap-1.5 text-[#141413]">
+              <span
+                className="h-2 w-2 rounded-full shrink-0"
+                style={{
+                  backgroundColor: activeLane.isAbstention
+                    ? "#78756D"
+                    : (SEVERITY_META[activeLane.severity]?.dot ?? "#B42318"),
+                }}
+              />
+              <span className="font-medium truncate max-w-[300px] sm:max-w-[420px]">
+                {activeLane.title}
+              </span>
+              <span className="ml-mono-token hidden sm:inline">
+                {formatDateRangeRu(activeLane.startDate, activeLane.endDate)}
+              </span>
+            </span>
+          ) : activePoint ? (
+            <span className="inline-flex items-center gap-2 text-[#141413]">
+              <span className="font-semibold">{formatDateRu(activePoint.op_date)}</span>
+              <span
                 className={
-                  isNegativeDecimal(activePoint.net_profit_rub) ? "text-rose-700" : "text-emerald-700"
+                  isNegativeDecimal(activePoint.net_profit_rub)
+                    ? "font-semibold text-[#B42318]"
+                    : "font-semibold text-[#1F6E43]"
                 }
               >
                 {formatRub(activePoint.net_profit_rub)}
-              </strong>
-            </span>
-            <span className="hidden sm:inline text-slate-500">
-              Выручка: {formatRub(activePoint.net_sales_rub)}
-            </span>
-            {activePoint.promo_code && (
-              <span className="rounded bg-amber-100 px-1 font-medium text-amber-900">
-                {PROMO_LABELS[activePoint.promo_code] ?? activePoint.promo_code}
               </span>
-            )}
-          </div>
-        ) : (
-          <span className="text-slate-400">Наведите на день или нажмите на красную точку</span>
-        )}
+              <span className="hidden sm:inline text-[#78756D]">
+                выручка {formatRub(activePoint.net_sales_rub)}
+              </span>
+              {activePoint.promo_code && (
+                <span className="ml-badge ml-badge-warn !py-0">
+                  {PROMO_LABELS[activePoint.promo_code] ?? activePoint.promo_code}
+                </span>
+              )}
+            </span>
+          ) : (
+            <span className="text-[#78756D]">
+              {isCompact ? "Нажмите на полосу инцидента" : "Наведите на день или полосу инцидента ниже"}
+            </span>
+          )}
+        </div>
       </div>
 
       <svg
+        width={width}
+        height={height}
         viewBox={`0 0 ${width} ${height}`}
-        className="h-auto w-full select-none overflow-visible"
+        className="block select-none"
         role="img"
-        aria-label="График дневной чистой прибыли с промо-маркерами и инцидентами"
-        onMouseLeave={() => setHoveredIdx(null)}
+        aria-label="График дневной чистой прибыли, выручки и дорожек инцидентов"
+        onMouseLeave={() => {
+          setHoveredIdx(null);
+          setHoveredAnomalyId(null);
+        }}
       >
-        <defs>
-          <linearGradient id="adProfitFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#4F46E5" stopOpacity="0.18" />
-            <stop offset="100%" stopColor="#4F46E5" stopOpacity="0.01" />
-          </linearGradient>
-        </defs>
-
-        {/* Horizontal grid */}
+        {/* Horizontal dashed grid */}
         {ticks.map((t, i) => (
           <g key={i}>
             <line
@@ -203,71 +279,120 @@ export function ProfitTimeseriesChart({
               y1={t.y}
               x2={width - padR}
               y2={t.y}
-              stroke="#E2E8F0"
+              stroke="#E2E0D8"
               strokeWidth="1"
-              strokeDasharray="3 3"
+              strokeDasharray="2 3"
             />
             <text
-              x={padL - 8}
+              x={padL - 6}
               y={t.y + 3.5}
               textAnchor="end"
-              className="fill-slate-400 text-[10px] tabular-nums"
+              fontSize="10"
+              className="fill-[#78756D] tabular-nums"
             >
               {formatRubAxis(t.val)}
             </text>
           </g>
         ))}
 
-        {/* Promo calendar highlight bands */}
+        {/* Promo calendar bands */}
         {promoBands.map((b, i) => {
           const x1 = Math.max(padL, xFor(b.startIdx) - colW * 0.45);
           const x2 = Math.min(width - padR, xFor(b.endIdx) + colW * 0.45);
-          const label = PROMO_LABELS[b.code] ?? b.code;
           return (
             <g key={i}>
               <rect
                 x={x1}
                 y={padT}
-                width={Math.max(8, x2 - x1)}
-                height={plotH}
-                fill="#FEF3C7"
-                opacity="0.7"
-                rx="3"
+                width={Math.max(6, x2 - x1)}
+                height={profitH + revGap + revH}
+                fill="#F6EFE2"
+                opacity="0.9"
               />
               <text
                 x={(x1 + x2) / 2}
-                y={padT - 7}
+                y={padT - 5}
                 textAnchor="middle"
-                className="fill-amber-800 text-[10px] font-semibold"
+                fontSize="10"
+                fontWeight="600"
+                className="fill-[#9A5B13]"
               >
-                {label}
+                {PROMO_LABELS[b.code] ?? b.code}
               </text>
             </g>
           );
         })}
 
+        {/* Highlight band for hovered incident span */}
+        {activeLane && (
+          <rect
+            x={Math.max(padL, xFor(activeLane.startIdx) - colW * 0.35)}
+            y={padT}
+            width={Math.max(
+              6,
+              xFor(activeLane.endIdx) - xFor(activeLane.startIdx) + colW * 0.7,
+            )}
+            height={profitH + revGap + revH}
+            fill={activeLane.isAbstention ? "#78756D" : "#B42318"}
+            opacity="0.08"
+          />
+        )}
+
         {/* Zero baseline */}
-        {zeroY >= padT && zeroY <= padT + plotH && (
+        {zeroY >= padT && zeroY <= padT + profitH && (
           <line
             x1={padL}
             y1={zeroY}
             x2={width - padR}
             y2={zeroY}
-            stroke="#94A3B8"
-            strokeWidth="1.2"
+            stroke="#C9C6BC"
+            strokeWidth="1"
           />
         )}
 
-        {/* Area & Profit polyline */}
-        <path d={areaPath} fill="url(#adProfitFill)" />
+        {/* Crisp ink line (no gradient fill) */}
         <path
           d={linePath}
           fill="none"
-          stroke="#4F46E5"
-          strokeWidth="2.2"
+          stroke="#141413"
+          strokeWidth="1.75"
           strokeLinejoin="round"
           strokeLinecap="round"
         />
+
+        {/* Micro revenue sparkline bars */}
+        <line
+          x1={padL}
+          y1={revTop + revH}
+          x2={width - padR}
+          y2={revTop + revH}
+          stroke="#E2E0D8"
+          strokeWidth="1"
+        />
+        <text
+          x={padL - 6}
+          y={revTop + revH - 3}
+          textAnchor="end"
+          fontSize="10"
+          className="fill-[#78756D]"
+        >
+          Выр.
+        </text>
+        {points.map((pt, i) => {
+          const v = revVals[i] ?? 0;
+          const bh = Math.max(1, (v / maxRev) * (revH - 1));
+          const bw = Math.max(2, Math.min(12, colW * 0.62));
+          return (
+            <rect
+              key={`r-${pt.op_date}`}
+              x={xFor(i) - bw / 2}
+              y={revTop + revH - bh}
+              width={bw}
+              height={bh}
+              fill={hoveredIdx === i ? "#0D4F55" : "#C9C6BC"}
+            />
+          );
+        })}
 
         {/* Hover crosshair */}
         {hoveredIdx !== null && activePoint && (
@@ -276,18 +401,18 @@ export function ProfitTimeseriesChart({
               x1={xFor(hoveredIdx)}
               y1={padT}
               x2={xFor(hoveredIdx)}
-              y2={padT + plotH}
-              stroke="#6366F1"
+              y2={revTop + revH}
+              stroke="#0D4F55"
               strokeWidth="1"
               strokeDasharray="2 2"
             />
             <circle
               cx={xFor(hoveredIdx)}
               cy={yFor(toSvgNumber(activePoint.net_profit_rub))}
-              r="4.5"
+              r="3.5"
               fill="#FFFFFF"
-              stroke="#4F46E5"
-              strokeWidth="2.2"
+              stroke="#0D4F55"
+              strokeWidth="1.8"
             />
           </g>
         )}
@@ -303,52 +428,104 @@ export function ProfitTimeseriesChart({
               x={rx}
               y={padT}
               width={Math.max(4, rw)}
-              height={plotH}
+              height={profitH + revGap + revH}
               fill="transparent"
-              onMouseEnter={() => setHoveredIdx(idx)}
-              onClick={() => {
+              onMouseEnter={() => {
                 setHoveredIdx(idx);
-                const firstMarker = pt.anomaly_markers[0];
-                if (firstMarker) onSelectAnomaly(firstMarker.anomaly_id);
+                setHoveredAnomalyId(null);
               }}
-              className="cursor-pointer"
+              className="cursor-crosshair"
             />
           );
         })}
 
-        {/* Clickable anomaly pins */}
-        {anomalyPins.map((pin) => {
-          const dotColor = pin.isAbstention
-            ? "#64748B"
-            : (SEVERITY_META[pin.severity]?.dot ?? "#E11D48");
-          return (
-            <g
-              key={pin.anomalyId}
-              transform={`translate(${pin.x.toFixed(1)}, ${pin.y.toFixed(1)})`}
-              role="button"
-              tabIndex={0}
-              aria-label={`Инцидент: ${pin.title}`}
-              onClick={(ev) => {
-                ev.stopPropagation();
-                onSelectAnomaly(pin.anomalyId);
-              }}
-              onKeyDown={(ev) => {
-                if (ev.key === "Enter" || ev.key === " ") {
-                  ev.preventDefault();
-                  onSelectAnomaly(pin.anomalyId);
-                }
-              }}
-              onMouseEnter={() => setHoveredIdx(pin.idx)}
-              className="cursor-pointer focus:outline-none"
+        {/* Non-overlapping swimlane tracks for ALL incidents */}
+        {swimlanes.length > 0 && (
+          <g>
+            <text
+              x={padL - 6}
+              y={swimTop + Math.min(swimH, 10) - 1}
+              textAnchor="end"
+              fontSize="10"
+              className="fill-[#78756D]"
             >
-              <circle r="9" fill={dotColor} opacity="0.18" />
-              <circle r="5" fill={dotColor} stroke="#FFFFFF" strokeWidth="1.8" />
-              <title>{pin.title}</title>
-            </g>
-          );
-        })}
+              Инц.
+            </text>
+            {Array.from({ length: laneCount }).map((_, laneIdx) => (
+              <line
+                key={`ln-${laneIdx}`}
+                x1={padL}
+                y1={swimTop + laneIdx * lanePitch + lanePitch / 2}
+                x2={width - padR}
+                y2={swimTop + laneIdx * lanePitch + lanePitch / 2}
+                stroke="#ECEAE3"
+                strokeWidth="1"
+              />
+            ))}
+            {swimlanes.map((sp) => {
+              const color = sp.isAbstention
+                ? "#78756D"
+                : (SEVERITY_META[sp.severity]?.dot ?? "#B42318");
+              const x1 = xFor(sp.startIdx);
+              const x2 = xFor(sp.endIdx);
+              const barX = Math.max(padL, x1 - (sp.startIdx === sp.endIdx ? 3 : 2));
+              const barW = Math.max(8, x2 - x1 + (sp.startIdx === sp.endIdx ? 6 : 4));
+              const cy = swimTop + sp.lane * lanePitch + lanePitch / 2;
+              const isActive =
+                hoveredAnomalyId === sp.anomalyId || selectedAnomalyId === sp.anomalyId;
+              return (
+                <g
+                  key={sp.anomalyId}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Инцидент: ${sp.title}`}
+                  onMouseEnter={() => setHoveredAnomalyId(sp.anomalyId)}
+                  onFocus={() => setHoveredAnomalyId(sp.anomalyId)}
+                  onBlur={() => setHoveredAnomalyId(null)}
+                  onClick={() => onSelectAnomaly(sp.anomalyId)}
+                  onKeyDown={(ev) => {
+                    if (ev.key === "Enter" || ev.key === " ") {
+                      ev.preventDefault();
+                      onSelectAnomaly(sp.anomalyId);
+                    }
+                  }}
+                  className="cursor-pointer"
+                >
+                  {/* Generous invisible hit area */}
+                  <rect
+                    x={barX - 3}
+                    y={cy - lanePitch / 2}
+                    width={Math.min(width - padR - (barX - 3), barW + 6)}
+                    height={lanePitch}
+                    fill="transparent"
+                  />
+                  {/* Span bar */}
+                  <rect
+                    x={barX}
+                    y={cy - (isActive ? 2.5 : 1.75)}
+                    width={Math.min(width - padR - barX, barW)}
+                    height={isActive ? 5 : 3.5}
+                    rx="1"
+                    fill={color}
+                    opacity={isActive ? 1 : 0.85}
+                  />
+                  {/* Endpoint dot for instant scan */}
+                  <circle
+                    cx={Math.min(width - padR - 2, barX + Math.min(width - padR - barX, barW))}
+                    cy={cy}
+                    r={isActive ? 3.5 : 2.5}
+                    fill={color}
+                    stroke="#FFFFFF"
+                    strokeWidth="1"
+                  />
+                  <title>{`${sp.title} (${formatDateRangeRu(sp.startDate, sp.endDate)})`}</title>
+                </g>
+              );
+            })}
+          </g>
+        )}
 
-        {/* X-axis dates */}
+        {/* Crisp 1:1 X-axis dates (10px even at 360px!) */}
         {xLabelIndices.map((idx) => {
           const pt = points[idx];
           if (!pt) return null;
@@ -356,11 +533,12 @@ export function ProfitTimeseriesChart({
             <text
               key={pt.op_date}
               x={xFor(idx)}
-              y={height - 10}
+              y={height - 5}
               textAnchor={
-                idx === 0 ? "start" : idx === points.length - 1 ? "end" : "middle"
+                idx === 0 ? "start" : idx === lastIdx ? "end" : "middle"
               }
-              className="fill-slate-400 text-[10px] tabular-nums"
+              fontSize="10"
+              className="fill-[#78756D] tabular-nums"
             >
               {formatDateRu(pt.op_date)}
             </text>
