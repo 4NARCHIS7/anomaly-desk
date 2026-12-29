@@ -6,7 +6,7 @@ import uuid
 from datetime import date, timedelta
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,6 +33,11 @@ from backend.app.hitl.state_machine import (
     HitlBadRequestError,
     HitlConflictError,
     HitlNotFoundError,
+)
+from backend.app.integrations.exports import (
+    ExportFormat,
+    export_anomalies_list,
+    export_incident_detail,
 )
 from backend.app.models import Anomaly, AnomalyAuditLog, Channel, Sandbox
 from backend.app.sandbox.cow import build_effective_daily_ops_cte
@@ -148,13 +153,53 @@ async def list_anomalies(
     )
 
 
-@router.get("/anomalies/{anomaly_id}", response_model=AnomalyDetailResponse)
-async def get_anomaly_detail(
-    anomaly_id: uuid.UUID,
+@router.get("/anomalies/export")
+async def export_anomalies_endpoint(
     session: Annotated[AsyncSession, Depends(get_db_session)],
     sandbox: Annotated[Sandbox | None, Depends(get_optional_sandbox)],
+    fmt: Annotated[ExportFormat, Query(alias="format")] = "csv",
+    status_filter: Annotated[AnomalyStatus | None, Query(alias="status")] = None,
+    severity: Annotated[AnomalySeverity | None, Query()] = None,
+    channel: Annotated[ChannelCode | None, Query()] = None,
+    invariant_code: Annotated[str | None, Query(max_length=32)] = None,
+    include_abstentions: Annotated[bool, Query()] = True,
+) -> Response:
+    """Export CoW-merged incident list as CSV (UTF-8 BOM), XLSX (OOXML), or Markdown.
+
+    Declared BEFORE GET /anomalies/{anomaly_id} so FastAPI never parses 'export' as a UUID.
+    """
+    sandbox_id = sandbox.id if sandbox is not None else None
+    channels_by_id, skus_by_id = await load_channel_sku_maps(session)
+    ordered = await fetch_filtered_cow_anomalies(
+        session,
+        sandbox_id=sandbox_id,
+        status_filter=status_filter,
+        severity=severity,
+        channel=channel,
+        invariant_code=invariant_code,
+        include_abstentions=include_abstentions,
+    )
+    items = [
+        present_anomaly_item(a, channels_by_id=channels_by_id, skus_by_id=skus_by_id)
+        for a in ordered
+    ]
+    payload_bytes, media_type, filename = export_anomalies_list(items, fmt=fmt)
+    return Response(
+        content=payload_bytes,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+async def _load_anomaly_detail_response(
+    anomaly_id: uuid.UUID,
+    *,
+    session: AsyncSession,
+    sandbox: Sandbox | None,
 ) -> AnomalyDetailResponse:
-    """Return full incident card with FactLedger, Waterfall, Shapley, events, reviews, and audit."""
     anomaly = await session.scalar(select(Anomaly).where(Anomaly.id == anomaly_id))
     if anomaly is None:
         raise HTTPException(
@@ -199,6 +244,36 @@ async def get_anomaly_detail(
         audit_logs=audit_logs,
         channels_by_id=channels_by_id,
         skus_by_id=skus_by_id,
+    )
+
+
+@router.get("/anomalies/{anomaly_id}", response_model=AnomalyDetailResponse)
+async def get_anomaly_detail(
+    anomaly_id: uuid.UUID,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    sandbox: Annotated[Sandbox | None, Depends(get_optional_sandbox)],
+) -> AnomalyDetailResponse:
+    """Return full incident card with FactLedger, Waterfall, Shapley, events, reviews, and audit."""
+    return await _load_anomaly_detail_response(anomaly_id, session=session, sandbox=sandbox)
+
+
+@router.get("/anomalies/{anomaly_id}/export")
+async def export_single_anomaly_endpoint(
+    anomaly_id: uuid.UUID,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    sandbox: Annotated[Sandbox | None, Depends(get_optional_sandbox)],
+    fmt: Annotated[ExportFormat, Query(alias="format")] = "md",
+) -> Response:
+    """Export one incident with verified FactLedger numbers, quotes, and audit trail."""
+    detail = await _load_anomaly_detail_response(anomaly_id, session=session, sandbox=sandbox)
+    payload_bytes, media_type, filename = export_incident_detail(detail, fmt=fmt)
+    return Response(
+        content=payload_bytes,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

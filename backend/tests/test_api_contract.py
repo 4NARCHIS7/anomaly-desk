@@ -41,7 +41,10 @@ def test_openapi_schema_covers_all_stage2_routes_and_has_zero_float_numbers() ->
         "/health/ready",
         "/api/v1/overview",
         "/api/v1/anomalies",
+        "/api/v1/anomalies/export",
         "/api/v1/anomalies/{anomaly_id}",
+        "/api/v1/anomalies/{anomaly_id}/export",
+        "/api/v1/anomalies/{anomaly_id}/actions",
         "/api/v1/analytics/decompose",
         "/api/v1/analytics/audit",
         "/api/v1/sandboxes",
@@ -53,6 +56,16 @@ def test_openapi_schema_covers_all_stage2_routes_and_has_zero_float_numbers() ->
         "/api/v1/anomalies/{anomaly_id}/explain",
         "/api/v1/eval/test-verifier",
         "/api/v1/eval/report",
+        "/api/v1/runtime/status",
+        "/api/v1/webhooks/inspector",
+        "/api/v1/webhooks/inspector/mode",
+        "/api/v1/webhooks/test-ping",
+        "/api/v1/webhooks/dlq/{job_id}/replay",
+        "/api/v1/telegram/status",
+        "/api/v1/telegram/link",
+        "/api/v1/telegram/preview/{anomaly_id}",
+        "/api/v1/integrations/telegram/webhook",
+        "/api/v1/events/stream",
     }
     assert expected_paths.issubset(paths)
 
