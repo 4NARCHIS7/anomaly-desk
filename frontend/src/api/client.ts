@@ -44,14 +44,37 @@ export class ApiError extends Error {
   get isSandboxExpired(): boolean {
     return this.status === 401 || this.status === 410;
   }
+
+  get isRateLimited(): boolean {
+    return this.status === 429;
+  }
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "DELETE";
   sandboxToken?: string | null;
   idempotencyKey?: string;
   body?: unknown;
   signal?: AbortSignal;
+}
+
+function localizeHttpError(status: number, rawDetail: string): string {
+  if (status === 429) {
+    if (rawDetail.includes("client IP")) {
+      return (
+        "Лимит песочниц (429): с этого IP уже открыта активная песочница. " +
+        "Если вы открывали её в другой вкладке, вернитесь туда или подождите истечения TTL (автоочистка GC)."
+      );
+    }
+    if (rawDetail.includes("Global active sandbox")) {
+      return (
+        "Достигнут общий лимит активных песочниц на демо-сервере (429). " +
+        "Попробуйте снова через пару минут после автоочистки истёкших сессий."
+      );
+    }
+    return `Превышен лимит запросов (429): ${rawDetail}`;
+  }
+  return rawDetail;
 }
 
 function extractErrorDetail(payload: unknown, fallback: string): string {
@@ -100,9 +123,15 @@ async function requestJson<T>(url: string, opts: RequestOptions = {}): Promise<T
     } catch {
       // Non-JSON error body
     }
-    throw new ApiError(res.status, extractErrorDetail(payload, `HTTP ${res.status}`));
+    throw new ApiError(
+      res.status,
+      localizeHttpError(res.status, extractErrorDetail(payload, `HTTP ${res.status}`)),
+    );
   }
 
+  if (res.status === 204) {
+    return undefined as T;
+  }
   return (await res.json()) as T;
 }
 
@@ -274,6 +303,13 @@ export function createTelegramLink(sandboxToken: string): Promise<TelegramLinkRe
 
 export function createSandbox(): Promise<CreateSandboxResponse> {
   return requestJson<CreateSandboxResponse>("/api/v1/sandboxes", { method: "POST" });
+}
+
+export function deleteCurrentSandbox(sandboxToken: string): Promise<void> {
+  return requestJson<void>("/api/v1/sandboxes/current", {
+    method: "DELETE",
+    sandboxToken,
+  });
 }
 
 export function simulateSandboxAnomaly(

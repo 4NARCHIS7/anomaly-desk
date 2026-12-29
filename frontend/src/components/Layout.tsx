@@ -130,9 +130,9 @@ export function Layout({
                 <span className="font-mono font-semibold">{formatCountdown(remainingSeconds)}</span>
                 <button
                   type="button"
-                  onClick={clearSandbox}
-                  title="Выйти из песочницы и вернуться к базовым 90 дням"
-                  aria-label="Выйти из песочницы"
+                  onClick={() => void clearSandbox()}
+                  title="Удалить текущую песочницу и вернуться к базовым 90 дням"
+                  aria-label="Сбросить песочницу"
                   className="ml-0.5 rounded p-0.5 text-indigo-700 hover:bg-indigo-100"
                 >
                   <IconX size={12} />

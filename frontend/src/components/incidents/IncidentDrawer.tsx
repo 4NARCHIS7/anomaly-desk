@@ -81,7 +81,7 @@ export function IncidentDrawer({
         setExplanation(res.cached_explanation ?? null);
       } catch (err) {
         if (err instanceof ApiError && err.isSandboxExpired) {
-          clearSandbox();
+          void clearSandbox({ remote: false });
         }
         setErrorMsg(err instanceof Error ? err.message : "Не удалось загрузить инцидент");
       } finally {

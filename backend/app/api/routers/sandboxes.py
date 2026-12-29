@@ -6,8 +6,9 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.requests import ClientDisconnect
 
 from backend.app.analytics.scanner import run_analytics_scan
 from backend.app.api.deps import (
@@ -96,6 +97,17 @@ async def create_visitor_sandbox(
     )
 
 
+@router.delete("/current", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_current_sandbox(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    sandbox: Annotated[Sandbox, Depends(get_required_sandbox)],
+) -> Response:
+    """Cascade-delete the caller's own CoW sandbox (frees per-IP quota immediately)."""
+    await session.execute(delete(Sandbox).where(Sandbox.id == sandbox.id))
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.post("/simulate", response_model=SimulateSandboxResponse)
 async def simulate_sandbox_anomaly(
     payload: SimulateSandboxRequest,
@@ -169,14 +181,20 @@ async def upload_sandbox_csv(
     # Incremental streaming read with strict hard abort at max_bytes + 1 (chunked-safe)
     chunks: list[bytes] = []
     total_bytes = 0
-    async for chunk in request.stream():
-        total_bytes += len(chunk)
-        if total_bytes > max_bytes:
-            raise HTTPException(
-                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                detail=f"CSV payload exceeds maximum allowed size of {max_bytes} bytes.",
-            )
-        chunks.append(chunk)
+    try:
+        async for chunk in request.stream():
+            total_bytes += len(chunk)
+            if total_bytes > max_bytes:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail=f"CSV payload exceeds maximum allowed size of {max_bytes} bytes.",
+                )
+            chunks.append(chunk)
+    except ClientDisconnect as exc:
+        raise HTTPException(
+            status_code=499,
+            detail="Client disconnected before CSV upload completed.",
+        ) from exc
 
     raw_bytes = b"".join(chunks)
     if not raw_bytes:

@@ -54,7 +54,7 @@ export function TelegramPreviewCard({
       setDeepLinkUrl(prevRes.deep_link_url ?? statusRes.deep_link_url ?? null);
     } catch (err) {
       if (err instanceof ApiError && err.isSandboxExpired) {
-        clearSandbox();
+        void clearSandbox({ remote: false });
       }
       setErrorMsg(err instanceof Error ? err.message : "Не удалось загрузить Telegram Preview");
     } finally {
@@ -100,7 +100,7 @@ export function TelegramPreviewCard({
         setErrorMsg(`Конфликт версий (409): ${err.detail}. Карточка обновлена.`);
         onConflictRefresh();
       } else if (err instanceof ApiError && err.isSandboxExpired) {
-        clearSandbox();
+        void clearSandbox({ remote: false });
         setErrorMsg("Сессия песочницы истекла — нажмите кнопку ещё раз для создания новой.");
       } else {
         setErrorMsg(err instanceof Error ? err.message : "Ошибка выполнения HITL-действия");

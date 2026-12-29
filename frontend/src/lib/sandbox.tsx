@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { createSandbox } from "../api/client";
+import { createSandbox, deleteCurrentSandbox } from "../api/client";
 import type { CreateSandboxResponse } from "../api/types";
 
 const STORAGE_KEY = "anomalydesk.sandbox.v1";
@@ -28,14 +28,15 @@ interface SandboxContextValue {
   isCreating: boolean;
   /** Lazily creates a sandbox ONLY when a mutating action actually needs one. */
   ensureSandbox: () => Promise<SandboxSession>;
-  clearSandbox: () => void;
+  /** Releases current sandbox on server (DELETE /sandboxes/current) and clears local state. */
+  clearSandbox: (options?: { remote?: boolean }) => Promise<void>;
 }
 
 const SandboxContext = createContext<SandboxContextValue | null>(null);
 
 function loadStoredSession(): SandboxSession | null {
   try {
-    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (
@@ -49,7 +50,7 @@ function loadStoredSession(): SandboxSession | null {
     const candidate = parsed as SandboxSession;
     const expMs = Date.parse(candidate.expiresAt);
     if (Number.isNaN(expMs) || expMs <= Date.now() + 5_000) {
-      window.sessionStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(STORAGE_KEY);
       return null;
     }
     return candidate;
@@ -61,9 +62,9 @@ function loadStoredSession(): SandboxSession | null {
 function persistSession(session: SandboxSession | null): void {
   try {
     if (session === null) {
-      window.sessionStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(STORAGE_KEY);
     } else {
-      window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
     }
   } catch {
     // Ignore storage quota / private-mode restrictions
@@ -100,10 +101,21 @@ export function SandboxProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(timer);
   }, [session]);
 
-  const clearSandbox = useCallback(() => {
-    setSession(null);
-    persistSession(null);
-  }, []);
+  const clearSandbox = useCallback(
+    async (options?: { remote?: boolean }) => {
+      const tokenToDelete = session?.token ?? null;
+      setSession(null);
+      persistSession(null);
+      if ((options?.remote ?? true) && tokenToDelete) {
+        try {
+          await deleteCurrentSandbox(tokenToDelete);
+        } catch {
+          // Best-effort cleanup if sandbox already expired or network unavailable
+        }
+      }
+    },
+    [session?.token],
+  );
 
   const ensureSandbox = useCallback(async (): Promise<SandboxSession> => {
     if (session && Date.parse(session.expiresAt) > Date.now() + 5_000) {

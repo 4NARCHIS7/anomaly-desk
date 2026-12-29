@@ -442,15 +442,15 @@ async def telegram_webhook_endpoint(
 
 @router.get("/events/stream")
 async def stream_sandbox_events(
-    session: Annotated[AsyncSession, Depends(get_db_session)],
+    request: Request,
     sse_hub: Annotated[SseHub, Depends(get_sse_hub)],
     x_sandbox_token: Annotated[str | None, Header(alias="X-Sandbox-Token")] = None,
     sandbox_token: Annotated[str | None, Query()] = None,
 ) -> StreamingResponse:
     """Real-time per-sandbox SSE stream backed by one shared PG 16 LISTEN connection.
 
-    Accepts either X-Sandbox-Token header or ?sandbox_token=... query param for native
-    browser EventSource (anonymous short-lived sandbox token).
+    Validates the sandbox token inside a short-lived DB session that closes strictly
+    BEFORE StreamingResponse starts (zero held DB connections or PG row locks during SSE).
     """
     raw_token = (
         x_sandbox_token.strip()
@@ -462,21 +462,29 @@ async def stream_sandbox_events(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Provide X-Sandbox-Token header or sandbox_token query parameter.",
         )
-    try:
-        sandbox = await get_active_sandbox_by_token(session, raw_token=raw_token)
-    except SandboxNotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid sandbox token.",
-        ) from exc
-    except SandboxExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_410_GONE,
-            detail="Sandbox session has expired or is inactive.",
-        ) from exc
+
+    session_factory = request.app.state.session_factory
+    async with session_factory() as session:
+        try:
+            sandbox = await get_active_sandbox_by_token(
+                session,
+                raw_token=raw_token,
+                touch=False,
+            )
+            sandbox_id = sandbox.id
+        except SandboxNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid sandbox token.",
+            ) from exc
+        except SandboxExpiredError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_410_GONE,
+                detail="Sandbox session has expired or is inactive.",
+            ) from exc
 
     # Verify capacity eagerly before returning 200 StreamingResponse
-    if not sse_hub.can_subscribe(sandbox.id):
+    if not sse_hub.can_subscribe(sandbox_id):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="SSE connection capacity reached.",
@@ -484,7 +492,7 @@ async def stream_sandbox_events(
 
     async def _event_gen() -> Any:
         try:
-            async for chunk in sse_hub.stream(sandbox.id):
+            async for chunk in sse_hub.stream(sandbox_id):
                 yield chunk
         except SseCapacityError:
             yield 'event: error\ndata: {"detail":"Per-sandbox SSE limit reached"}\n\n'

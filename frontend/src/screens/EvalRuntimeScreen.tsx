@@ -129,7 +129,7 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
         setInspector(insp);
       } catch (err) {
         if (err instanceof ApiError && err.isSandboxExpired) {
-          clearSandbox();
+          void clearSandbox({ remote: false });
           setInspector(null);
           return;
         }

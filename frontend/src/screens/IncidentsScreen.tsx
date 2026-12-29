@@ -132,7 +132,7 @@ export function IncidentsScreen({
       } catch (err) {
         if ((err as Error).name === "AbortError") return;
         if (err instanceof ApiError && err.isSandboxExpired) {
-          clearSandbox();
+          void clearSandbox({ remote: false });
           return;
         }
         setErrorMsg(err instanceof Error ? err.message : "Ошибка загрузки данных");

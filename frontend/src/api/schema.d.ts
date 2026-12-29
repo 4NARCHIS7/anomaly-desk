@@ -220,6 +220,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sandboxes/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Current Sandbox
+         * @description Cascade-delete the caller's own CoW sandbox (frees per-IP quota immediately).
+         */
+        delete: operations["delete_current_sandbox_api_v1_sandboxes_current_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sandboxes/simulate": {
         parameters: {
             query?: never;
@@ -571,8 +591,8 @@ export interface paths {
          * Stream Sandbox Events
          * @description Real-time per-sandbox SSE stream backed by one shared PG 16 LISTEN connection.
          *
-         *     Accepts either X-Sandbox-Token header or ?sandbox_token=... query param for native
-         *     browser EventSource (anonymous short-lived sandbox token).
+         *     Validates the sandbox token inside a short-lived DB session that closes strictly
+         *     BEFORE StreamingResponse starts (zero held DB connections or PG row locks during SSE).
          */
         get: operations["stream_sandbox_events_api_v1_events_stream_get"];
         put?: never;
@@ -2512,6 +2532,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreateSandboxResponse"];
+                };
+            };
+        };
+    };
+    delete_current_sandbox_api_v1_sandboxes_current_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Sandbox-Token"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

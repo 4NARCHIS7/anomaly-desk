@@ -64,7 +64,11 @@ async def get_optional_sandbox(
     if x_sandbox_token is None or not x_sandbox_token.strip():
         return None
     try:
-        return await get_active_sandbox_by_token(session, raw_token=x_sandbox_token.strip())
+        return await get_active_sandbox_by_token(
+            session,
+            raw_token=x_sandbox_token.strip(),
+            touch=False,
+        )
     except SandboxNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -88,7 +92,11 @@ async def get_required_sandbox(
             detail="X-Sandbox-Token header is required.",
         )
     try:
-        return await get_active_sandbox_by_token(session, raw_token=x_sandbox_token.strip())
+        return await get_active_sandbox_by_token(
+            session,
+            raw_token=x_sandbox_token.strip(),
+            touch=False,
+        )
     except SandboxNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

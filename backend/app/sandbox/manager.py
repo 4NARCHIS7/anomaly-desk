@@ -113,8 +113,9 @@ async def get_active_sandbox_by_token(
     *,
     raw_token: str,
     now: datetime | None = None,
+    touch: bool = True,
 ) -> Sandbox:
-    """Resolve an active, non-expired sandbox by its raw token and update last_seen_at."""
+    """Resolve an active, non-expired sandbox by raw token (optionally touching last_seen_at)."""
     current_time = now or datetime.now(UTC)
     token_hash = hash_sandbox_token(raw_token)
     sandbox = await session.scalar(select(Sandbox).where(Sandbox.token_hash == token_hash))
@@ -122,6 +123,7 @@ async def get_active_sandbox_by_token(
         raise SandboxNotFoundError("Sandbox token not found.")
     if sandbox.status != SandboxStatus.ACTIVE.value or sandbox.expires_at <= current_time:
         raise SandboxExpiredError("Sandbox session has expired or is inactive.")
-    sandbox.last_seen_at = current_time
-    await session.flush()
+    if touch:
+        sandbox.last_seen_at = current_time
+        await session.flush()
     return sandbox

@@ -183,13 +183,16 @@ class SseHub:
                     await conn.execute(f"LISTEN {EVENT_CHANNEL}")
                     backoff = 1.0
                     logger.info("SSE hub listening on PostgreSQL channel %r", EVENT_CHANNEL)
-                    gen = conn.notifies(timeout=2.0)
-                    async for notify in gen:
-                        if self._stop_event.is_set():
-                            break
-                        self.publish_raw(notify.payload)
-                        if self._stop_event.is_set():
-                            break
+                    while not self._stop_event.is_set() and not conn.broken:
+                        gen = conn.notifies(timeout=2.0)
+                        async for notify in gen:
+                            if self._stop_event.is_set():
+                                break
+                            self.publish_raw(notify.payload)
+                            if self._stop_event.is_set():
+                                break
+                    if conn.broken and not self._stop_event.is_set():
+                        raise psycopg.OperationalError("PostgreSQL LISTEN connection broken")
             except asyncio.CancelledError:
                 raise
             except Exception as exc:

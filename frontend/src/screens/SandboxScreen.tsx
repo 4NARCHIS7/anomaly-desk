@@ -74,7 +74,7 @@ export function SandboxScreen({
       setOverrideCount(ov.sandbox_override_count);
     } catch (err) {
       if (err instanceof ApiError && err.isSandboxExpired) {
-        clearSandbox();
+        void clearSandbox({ remote: false });
       }
     }
   }, [session, clearSandbox]);
@@ -104,7 +104,7 @@ export function SandboxScreen({
       onSandboxMutated();
     } catch (err) {
       if (err instanceof ApiError && err.isSandboxExpired) {
-        clearSandbox();
+        void clearSandbox({ remote: false });
       }
       setErrorMsg(err instanceof Error ? err.message : "Ошибка симуляции аномалии");
     } finally {
@@ -129,7 +129,7 @@ export function SandboxScreen({
       onSandboxMutated();
     } catch (err) {
       if (err instanceof ApiError && err.isSandboxExpired) {
-        clearSandbox();
+        void clearSandbox({ remote: false });
       }
       setErrorMsg(err instanceof Error ? err.message : "Ошибка загрузки CSV-примера");
     } finally {
@@ -153,7 +153,7 @@ export function SandboxScreen({
       onSandboxMutated();
     } catch (err) {
       if (err instanceof ApiError && err.isSandboxExpired) {
-        clearSandbox();
+        void clearSandbox({ remote: false });
       }
       setErrorMsg(err instanceof Error ? err.message : "Не удалось обработать CSV файл");
     } finally {
@@ -176,7 +176,7 @@ export function SandboxScreen({
       onSandboxMutated();
     } catch (err) {
       if (err instanceof ApiError && err.isSandboxExpired) {
-        clearSandbox();
+        void clearSandbox({ remote: false });
       }
       setErrorMsg(err instanceof Error ? err.message : "Ошибка обновления статуса батча");
     } finally {
@@ -238,11 +238,12 @@ export function SandboxScreen({
               <button
                 type="button"
                 onClick={() => {
-                  clearSandbox();
-                  setSimResult(null);
-                  setBatches([]);
-                  setOverrideCount(0);
-                  onSandboxMutated();
+                  void clearSandbox().then(() => {
+                    setSimResult(null);
+                    setBatches([]);
+                    setOverrideCount(0);
+                    onSandboxMutated();
+                  });
                 }}
                 className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
