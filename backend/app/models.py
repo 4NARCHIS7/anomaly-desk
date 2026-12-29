@@ -1,4 +1,4 @@
-"""SQLAlchemy 2.0 PostgreSQL 16 ledger models (14 tables, NUMERIC(14,2), zero FLOAT)."""
+"""SQLAlchemy 2.0 PostgreSQL 16 ledger models (16 tables, NUMERIC(14,2), zero FLOAT)."""
 
 from __future__ import annotations
 
@@ -115,6 +115,10 @@ class Sandbox(Base):
     __tablename__ = "sandboxes"
     __table_args__ = (
         CheckConstraint("status IN ('active', 'expired', 'deleted')", name="status_enum"),
+        CheckConstraint(
+            "webhook_inspector_mode IN ('normal', 'fail_500', 'timeout')",
+            name="webhook_inspector_mode_enum",
+        ),
         CheckConstraint("override_row_count >= 0", name="override_rows_nonneg"),
         CheckConstraint("total_upload_bytes >= 0", name="upload_bytes_nonneg"),
         Index(
@@ -131,6 +135,9 @@ class Sandbox(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     client_ip_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="active")
+    webhook_inspector_mode: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default="normal"
+    )
     override_row_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     total_upload_bytes: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -551,12 +558,25 @@ class AnomalyAuditLog(Base):
             name="actor_channel_enum",
         ),
         Index("ix_anomaly_audit_log_anomaly_id", "anomaly_id"),
+        Index("ix_anomaly_audit_log_sandbox_id", "sandbox_id"),
+        Index(
+            "uq_anomaly_audit_log_sandbox_idem",
+            "sandbox_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+            postgresql_nulls_not_distinct=True,
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     anomaly_id: Mapped[uuid.UUID] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("anomalies.id", ondelete="CASCADE"), nullable=False
     )
+    sandbox_id: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("sandboxes.id", ondelete="CASCADE"), nullable=True
+    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(160), nullable=True)
     from_status: Mapped[str | None] = mapped_column(String(24), nullable=True)
     to_status: Mapped[str] = mapped_column(String(24), nullable=False)
     action_enum: Mapped[str | None] = mapped_column(String(48), nullable=True)
@@ -678,6 +698,53 @@ class LlmUsageDaily(Base):
     input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     spent_usd: Mapped[Decimal] = mapped_column(USD_COST, nullable=False, server_default="0.000000")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class SandboxTelegramLink(Base):
+    """Strict 1:1 personal Telegram deep-link binding scoped to a single visitor sandbox."""
+
+    __tablename__ = "sandbox_telegram_links"
+
+    sandbox_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("sandboxes.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    link_token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    telegram_chat_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, nullable=True)
+    telegram_username: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    linked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class RuntimeCircuitBreaker(Base):
+    """Cross-process Circuit Breaker state & worker heartbeat shared between worker and API."""
+
+    __tablename__ = "runtime_circuit_breakers"
+    __table_args__ = (
+        CheckConstraint("state IN ('closed', 'open', 'half_open')", name="state_enum"),
+        CheckConstraint("consecutive_failures >= 0", name="consecutive_failures_nonneg"),
+        Index("ix_runtime_circuit_breakers_sandbox_id", "sandbox_id"),
+    )
+
+    target_key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    sandbox_id: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("sandboxes.id", ondelete="CASCADE"), nullable=True
+    )
+    state: Mapped[str] = mapped_column(String(16), nullable=False, server_default="closed")
+    consecutive_failures: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    opened_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    half_open_probe_in_flight: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    worker_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

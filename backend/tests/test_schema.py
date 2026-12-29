@@ -1,4 +1,4 @@
-"""Schema contract tests: 14 tables, zero FLOAT, canonical HITL statuses, Alembic round-trip."""
+"""Schema contract tests: 16 tables, zero FLOAT, canonical HITL statuses, Alembic round-trip."""
 
 from __future__ import annotations
 
@@ -30,10 +30,12 @@ EXPECTED_TABLES = {
     "outbox_jobs",
     "webhook_deliveries",
     "llm_usage_daily",
+    "sandbox_telegram_links",
+    "runtime_circuit_breakers",
 }
 
 
-def test_metadata_contains_exact_14_tables_and_zero_float_columns() -> None:
+def test_metadata_contains_exact_16_tables_and_zero_float_columns() -> None:
     assert set(Base.metadata.tables.keys()) == EXPECTED_TABLES
 
     float_columns: list[str] = []
@@ -66,6 +68,11 @@ def test_stage1_required_columns_present_in_models() -> None:
 
     assert "sandbox_id" in Base.metadata.tables["outbox_jobs"].columns
     assert "sandbox_id" in Base.metadata.tables["webhook_deliveries"].columns
+    assert "webhook_inspector_mode" in Base.metadata.tables["sandboxes"].columns
+    assert {"sandbox_id", "idempotency_key"}.issubset(
+        set(Base.metadata.tables["anomaly_audit_log"].columns.keys())
+    )
+    assert "sandbox_id" in Base.metadata.tables["runtime_circuit_breakers"].columns
 
 
 @pytest.mark.skipif(

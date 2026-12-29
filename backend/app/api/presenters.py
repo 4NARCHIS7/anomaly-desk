@@ -125,6 +125,7 @@ def present_anomaly_detail(
             actor=log.actor,
             actor_channel=log.actor_channel,
             reason=log.reason,
+            idempotency_key=log.idempotency_key,
             metadata_json=log.metadata_json,
             created_at=log.created_at,
         )

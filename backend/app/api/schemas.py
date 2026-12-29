@@ -12,7 +12,12 @@ from backend.app.ai.types import ExplainRoute, VerifierGateName
 from backend.app.analytics.audit import AccountingBadge, AuditStatus
 from backend.app.analytics.shapley import ShapleyDriver
 from backend.app.analytics.waterfall import WaterfallGroupBy
-from backend.app.domain.enums import ChannelCode
+from backend.app.domain.enums import (
+    ActorChannel,
+    ChannelCode,
+    ProposedAction,
+    WebhookInspectorMode,
+)
 
 # All monetary and rate fields serialize strictly as exact decimal strings (0 FLOAT)
 DecimalString = str
@@ -261,8 +266,162 @@ class AuditLogItemSchema(StrictSchema):
     actor: str
     actor_channel: str
     reason: str | None
+    idempotency_key: str | None = None
     metadata_json: dict[str, Any]
     created_at: datetime
+
+
+# --- Stage 4: HITL Actions ---
+
+
+HitlTargetStatus = Literal["notified", "approved", "dismissed", "resolved"]
+
+
+class HitlActionRequest(StrictSchema):
+    """Canonical HITL state-machine mutation payload with optimistic lock & idempotency."""
+
+    target_status: HitlTargetStatus
+    expected_version: int = Field(ge=1)
+    idempotency_key: str | None = Field(default=None, min_length=4, max_length=160)
+    actor: str = Field(default="sandbox_user", min_length=1, max_length=64)
+    actor_channel: ActorChannel = ActorChannel.WEB_UI
+    reason: str | None = Field(default=None, max_length=500)
+    proposed_action: ProposedAction | None = None
+
+
+class HitlActionResponse(StrictSchema):
+    """Response from POST /api/v1/anomalies/{anomaly_id}/actions."""
+
+    anomaly: AnomalyListItem
+    audit_entry: AuditLogItemSchema
+    outbox_job_ids: list[uuid.UUID]
+    idempotent_replay: bool
+    cloned_from_base_id: uuid.UUID | None = None
+
+
+# --- Stage 4: Runtime Status, Webhooks, Telegram ---
+
+
+class CircuitBreakerStatusSchema(StrictSchema):
+    target_key: str
+    sandbox_id: uuid.UUID | None = None
+    state: str
+    consecutive_failures: int
+    opened_until: datetime | None = None
+    half_open_probe_in_flight: bool
+    last_error: str | None = None
+    updated_at: datetime
+
+
+class WebhookDeliveryItemSchema(StrictSchema):
+    id: uuid.UUID
+    sandbox_id: uuid.UUID | None = None
+    outbox_job_id: uuid.UUID | None = None
+    anomaly_id: uuid.UUID | None = None
+    target_mode: str
+    destination: str
+    event_type: str
+    signature_hmac_sha256: str
+    http_status: int | None = None
+    response_excerpt: str | None = None
+    attempt_number: int
+    status: str
+    created_at: datetime
+
+
+class OutboxJobSummarySchema(StrictSchema):
+    id: uuid.UUID
+    job_type: str
+    idempotency_key: str
+    status: str
+    attempts: int
+    max_attempts: int
+    next_run_at: datetime
+    last_error: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class RuntimeStatusResponse(StrictSchema):
+    alembic_revision: str | None
+    worker_id: str | None = None
+    worker_last_heartbeat_at: datetime | None = None
+    outbox_counts: dict[str, int]
+    active_sandboxes_count: int
+    circuit_breakers: list[CircuitBreakerStatusSchema]
+    recent_webhook_deliveries: list[WebhookDeliveryItemSchema]
+    total_webhook_deliveries: int
+    is_sandbox_scoped: bool
+
+
+class WebhookInspectorModeRequest(StrictSchema):
+    mode: WebhookInspectorMode
+
+
+class WebhookInspectorResponse(StrictSchema):
+    sandbox_id: uuid.UUID
+    mode: WebhookInspectorMode
+    circuit_breaker: CircuitBreakerStatusSchema | None = None
+    deliveries: list[WebhookDeliveryItemSchema]
+    dlq_jobs: list[OutboxJobSummarySchema]
+
+
+class WebhookTestPingRequest(StrictSchema):
+    event_type: str = Field(default="webhook.test_ping", min_length=3, max_length=64)
+    destination: str | None = Field(default=None, max_length=255)
+
+
+class WebhookTestPingResponse(StrictSchema):
+    outbox_job_id: uuid.UUID
+    idempotency_key: str
+    target_mode: str
+    destination: str
+    inspector_mode: WebhookInspectorMode
+
+
+class DlqReplayResponse(StrictSchema):
+    outbox_job_id: uuid.UUID
+    status: str
+    attempts: int
+    next_run_at: datetime
+
+
+class TelegramInlineButtonSchema(StrictSchema):
+    label_ru: str
+    callback_data: str
+    target_status: HitlTargetStatus
+    proposed_action: ProposedAction | None = None
+    disabled: bool = False
+
+
+class TelegramPreviewResponse(StrictSchema):
+    mode: Literal["preview_only", "live_bot"]
+    anomaly_id: uuid.UUID
+    incident_key: str
+    status: str
+    version: int
+    is_abstention: bool
+    card_text_ru: str
+    blast_radius_notice_ru: str
+    buttons: list[TelegramInlineButtonSchema]
+    is_linked: bool
+    deep_link_url: str | None = None
+
+
+class TelegramStatusResponse(StrictSchema):
+    mode: Literal["preview_only", "live_bot"]
+    bot_username: str | None = None
+    is_linked: bool
+    telegram_username: str | None = None
+    linked_at: datetime | None = None
+    deep_link_url: str | None = None
+
+
+class TelegramLinkResponse(StrictSchema):
+    mode: Literal["preview_only", "live_bot"]
+    deep_link_url: str | None
+    expires_at: datetime
+    instructions_ru: str
 
 
 # --- Anomalies ---

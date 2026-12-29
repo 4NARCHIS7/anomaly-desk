@@ -115,3 +115,21 @@ class WebhookDeliveryStatus(StrEnum):
     DELIVERED = "delivered"
     FAILED = "failed"
     DLQ = "dlq"
+
+
+class WebhookInspectorMode(StrEnum):
+    NORMAL = "normal"
+    FAIL_500 = "fail_500"
+    TIMEOUT = "timeout"
+
+
+class CircuitBreakerState(StrEnum):
+    CLOSED = "closed"
+    OPEN = "open"
+    HALF_OPEN = "half_open"
+
+
+class OutboxJobType(StrEnum):
+    WEBHOOK_DELIVER = "webhook.deliver"
+    TELEGRAM_SEND_CARD = "telegram.send_card"
+    TELEGRAM_EDIT_CARD = "telegram.edit_card"

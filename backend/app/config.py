@@ -40,9 +40,19 @@ class Settings(BaseSettings):
 
     telegram_bot_token: SecretStr = SecretStr("")
     telegram_bot_username: str = ""
+    telegram_webhook_secret: SecretStr = SecretStr("")
 
     webhook_hmac_secret: SecretStr = SecretStr("dev-only-webhook-secret")
     webhook_allowed_hosts: str = ""
+
+    worker_poll_interval_seconds: float = Field(default=1.0, ge=0.05, le=60.0)
+    worker_lease_seconds: int = Field(default=60, ge=5, le=600)
+    worker_gc_interval_seconds: int = Field(default=60, ge=5, le=3600)
+    worker_cb_failure_threshold: int = Field(default=3, ge=1, le=50)
+    worker_cb_recovery_seconds: int = Field(default=30, ge=1, le=3600)
+
+    sse_max_connections: int = Field(default=50, ge=1, le=500)
+    sse_max_per_sandbox: int = Field(default=3, ge=1, le=20)
 
     sandbox_ttl_minutes: int = Field(default=60, ge=5, le=240)
     sandbox_max_active: int = Field(default=25, ge=1, le=100)
