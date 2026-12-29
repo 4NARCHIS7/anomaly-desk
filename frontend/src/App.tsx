@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Layout, type ScreenTab } from "./components/Layout";
 import { SandboxProvider, useSandbox } from "./lib/sandbox";
 import { useSandboxSse, type SseEventEnvelope } from "./lib/useSse";
@@ -6,12 +6,39 @@ import { EvalRuntimeScreen } from "./screens/EvalRuntimeScreen";
 import { IncidentsScreen } from "./screens/IncidentsScreen";
 import { SandboxScreen } from "./screens/SandboxScreen";
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return (
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    target.isContentEditable
+  );
+}
+
 function AppShell() {
   const { session } = useSandbox();
   const [activeTab, setActiveTab] = useState<ScreenTab>("incidents");
   const [selectedAnomalyId, setSelectedAnomalyId] = useState<string | null>(null);
   const [activeAnomaliesCount, setActiveAnomaliesCount] = useState<number | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+
+  const handleSelectTab = useCallback((next: ScreenTab) => {
+    setActiveTab(next);
+    window.scrollTo(0, 0);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.ctrlKey || ev.metaKey || ev.altKey || isEditableTarget(ev.target)) return;
+      if (ev.key === "1") handleSelectTab("incidents");
+      else if (ev.key === "2") handleSelectTab("sandbox");
+      else if (ev.key === "3") handleSelectTab("runtime");
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleSelectTab]);
 
   const handleSseEvent = useCallback((eventType: string, _payload: SseEventEnvelope) => {
     if (
@@ -29,13 +56,14 @@ function AppShell() {
   const handleOpenAnomalyFromSandbox = useCallback((anomalyId: string) => {
     setSelectedAnomalyId(anomalyId);
     setActiveTab("incidents");
+    window.scrollTo(0, 0);
     setRefreshTick((n) => n + 1);
   }, []);
 
   return (
     <Layout
       activeTab={activeTab}
-      onSelectTab={setActiveTab}
+      onSelectTab={handleSelectTab}
       sseState={sseState}
       activeAnomaliesCount={activeAnomaliesCount}
     >

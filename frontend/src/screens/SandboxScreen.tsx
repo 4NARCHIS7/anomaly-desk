@@ -27,8 +27,9 @@ import {
 import { Badge, Card, InlineAlert, SegmentedControl } from "../components/ui/Primitives";
 import { formatCountdown, formatDateTimeRu, formatRub } from "../lib/format";
 import {
-  CHANNEL_BADGE_CLASSES,
+  CHANNEL_DOT_COLORS,
   CHANNEL_LABELS,
+  CHANNEL_MONO_LABELS,
   INGEST_STATUS_META,
   PROMO_LABELS,
   SAMPLE_CSV_PRESETS,
@@ -282,13 +283,12 @@ export function SandboxScreen({
               >
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span
-                      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${
-                        CHANNEL_BADGE_CLASSES[preset.channel] ??
-                        "bg-slate-100 text-slate-700 border-slate-200"
-                      }`}
-                    >
-                      {CHANNEL_LABELS[preset.channel] ?? preset.channel}
+                    <span className="ml-badge ml-badge-neutral font-mono">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: CHANNEL_DOT_COLORS[preset.channel] ?? "#78756D" }}
+                      />
+                      {CHANNEL_MONO_LABELS[preset.channel] ?? preset.channel}
                     </span>
                     <Badge tone="slate">{preset.invariant}</Badge>
                   </div>
@@ -382,13 +382,12 @@ export function SandboxScreen({
                 >
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center justify-between gap-1">
-                      <span
-                        className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
-                          CHANNEL_BADGE_CLASSES[sample.channel] ??
-                          "bg-slate-100 text-slate-700 border-slate-200"
-                        }`}
-                      >
-                        {CHANNEL_LABELS[sample.channel] ?? sample.channel}
+                      <span className="ml-badge ml-badge-neutral font-mono">
+                        <span
+                          className="h-1.5 w-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: CHANNEL_DOT_COLORS[sample.channel] ?? "#78756D" }}
+                        />
+                        {CHANNEL_MONO_LABELS[sample.channel] ?? sample.channel}
                       </span>
                       <Badge tone={sample.tone}>{sample.expectedOutcome}</Badge>
                     </div>
@@ -511,13 +510,12 @@ export function SandboxScreen({
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Badge tone={stMeta.tone}>{stMeta.label}</Badge>
-                        <span
-                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${
-                            CHANNEL_BADGE_CLASSES[b.channel_code] ??
-                            "bg-slate-100 text-slate-700 border-slate-200"
-                          }`}
-                        >
-                          {CHANNEL_LABELS[b.channel_code] ?? b.channel_code}
+                        <span className="ml-badge ml-badge-neutral font-mono">
+                          <span
+                            className="h-1.5 w-1.5 rounded-full shrink-0"
+                            style={{ backgroundColor: CHANNEL_DOT_COLORS[b.channel_code] ?? "#78756D" }}
+                          />
+                          {CHANNEL_MONO_LABELS[b.channel_code] ?? b.channel_code}
                         </span>
                         <span className="font-mono text-xs font-semibold text-slate-900">
                           {b.filename}

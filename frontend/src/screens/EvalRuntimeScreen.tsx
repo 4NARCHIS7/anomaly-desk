@@ -23,7 +23,6 @@ import {
   IconChevronDown,
   IconRefresh,
   IconShieldCheck,
-  IconSparkles,
   IconWebhook,
 } from "../components/ui/Icons";
 import {
@@ -439,7 +438,7 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
       <Card className="p-4 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <IconSparkles size={17} className="text-indigo-600" />
+            <IconShieldCheck size={17} className="text-[#0D4F55]" />
             <div>
               <h2 className="text-sm font-bold text-slate-900">
                 Живая проверка Fail-Closed Verifier ($0, без вызова LLM)

@@ -14,27 +14,12 @@ export type ScreenTab = "incidents" | "sandbox" | "runtime";
 const NAV_TABS: readonly {
   id: ScreenTab;
   label: string;
-  mobileLabel: string;
+  shortcut: string;
   Icon: typeof IconAlertTriangle;
 }[] = [
-  {
-    id: "incidents",
-    label: "Инциденты и расследование",
-    mobileLabel: "Инциденты",
-    Icon: IconAlertTriangle,
-  },
-  {
-    id: "sandbox",
-    label: "Песочница и CSV",
-    mobileLabel: "Песочница",
-    Icon: IconFlask,
-  },
-  {
-    id: "runtime",
-    label: "Eval & Runtime",
-    mobileLabel: "Eval & Runtime",
-    Icon: IconActivity,
-  },
+  { id: "incidents", label: "Инциденты", shortcut: "1", Icon: IconAlertTriangle },
+  { id: "sandbox", label: "Песочница", shortcut: "2", Icon: IconFlask },
+  { id: "runtime", label: "Eval & Runtime", shortcut: "3", Icon: IconActivity },
 ];
 
 export function Layout({
@@ -53,40 +38,35 @@ export function Layout({
   const { session, remainingSeconds, clearSandbox } = useSandbox();
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] text-[#0F172A]">
-      {/* Sticky Top Control Bar */}
-      <header className="sticky top-0 z-30 border-b border-[#E2E6EC] bg-white/95 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-3 px-3 sm:px-6">
-          {/* Brand */}
+    <div className="min-h-screen bg-[#F4F3EF] text-[#141413]">
+      {/* Flat Swiss Ledger Top Bar (min-h-12, zero shadows, zero overflow at 1024px) */}
+      <header className="sticky top-0 z-30 border-b border-[#E2E0D8] bg-white">
+        <div className="mx-auto flex min-h-12 max-w-[1440px] items-center justify-between gap-3 px-3 sm:px-6">
+          {/* Brand + Quiet Architecture Line */}
           <div className="flex items-center gap-2.5 min-w-0">
             <img
               src="/favicon.svg"
               alt=""
-              width={28}
-              height={28}
-              className="h-7 w-7 shrink-0 rounded-lg"
+              width={24}
+              height={24}
+              className="h-6 w-6 shrink-0"
             />
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[15px] font-bold tracking-tight text-slate-900">
-                  AnomalyDesk
-                </span>
-                <span className="hidden sm:inline rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-600">
-                  0% LLM на числах
-                </span>
-              </div>
-              <p className="hidden md:block text-[11px] text-slate-500 leading-tight">
-                WB · Ozon · B2B-Опт 1С — контроль прибыли и безопасный HITL
-              </p>
+            <div className="flex items-baseline gap-2.5 min-w-0">
+              <span className="text-[14px] font-bold tracking-tight text-[#141413] whitespace-nowrap">
+                AnomalyDesk
+              </span>
+              <span className="hidden xl:inline ml-mono-token truncate">
+                PG 16 · SKIP LOCKED · CoW · 4-gate
+              </span>
             </div>
           </div>
 
-          {/* Desktop 3-Screen Tabs */}
+          {/* Desktop 3-Screen Tabs (single clean row at 1024px and 1440px) */}
           <nav
             aria-label="Основные экраны"
-            className="hidden md:flex items-center gap-1 rounded-lg border border-[#E2E6EC] bg-[#F1F3F7] p-1"
+            className="hidden md:flex items-center gap-5 self-stretch shrink-0"
           >
-            {NAV_TABS.map(({ id, label, Icon }) => {
+            {NAV_TABS.map(({ id, label, shortcut, Icon }) => {
               const active = activeTab === id;
               return (
                 <button
@@ -94,16 +74,17 @@ export function Layout({
                   type="button"
                   onClick={() => onSelectTab(id)}
                   aria-current={active ? "page" : undefined}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors ${
+                  title={`${label} (${shortcut})`}
+                  className={`relative inline-flex items-center gap-1.5 self-stretch border-b-2 px-1 text-[13px] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     active
-                      ? "bg-white text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.08)]"
-                      : "text-slate-600 hover:text-slate-900"
+                      ? "border-[#0D4F55] font-semibold text-[#141413]"
+                      : "border-transparent font-medium text-[#52504A] hover:text-[#141413]"
                   }`}
                 >
-                  <Icon size={15} className={active ? "text-indigo-600" : "text-slate-400"} />
+                  <Icon size={14} className={active ? "text-[#0D4F55]" : "text-[#78756D]"} />
                   <span>{label}</span>
                   {id === "incidents" && activeAnomaliesCount !== null && activeAnomaliesCount > 0 && (
-                    <span className="rounded-full bg-rose-100 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-rose-700 tabular-nums">
+                    <span className="ml-badge ml-badge-loss !px-1.5 !py-0 font-mono text-[10px] tabular-nums">
                       {activeAnomaliesCount}
                     </span>
                   )}
@@ -112,38 +93,40 @@ export function Layout({
             })}
           </nav>
 
-          {/* Right Status Cluster (Lazy Sandbox TTL + SSE Live) */}
+          {/* Right Status Cluster (Contour / Sandbox TTL + SSE dot) */}
           <div className="flex items-center gap-2 shrink-0">
             {session ? (
-              <div className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-medium text-indigo-900 tabular-nums">
+              <div className="inline-flex items-center gap-1.5 border border-[#BFD3D4] bg-[#E6EFEF] px-2 py-1 text-[11px] font-medium text-[#0D4F55] tabular-nums">
                 <span
-                  className={`h-1.5 w-1.5 rounded-full ${
+                  className={`h-1.5 w-1.5 rounded-full shrink-0 ${
                     sseState === "live"
-                      ? "bg-emerald-500"
+                      ? "bg-[#1F6E43]"
                       : sseState === "connecting" || sseState === "reconnecting"
-                        ? "bg-amber-500 animate-pulse"
-                        : "bg-indigo-500"
+                        ? "bg-[#9A5B13]"
+                        : "bg-[#0D4F55]"
                   }`}
                   title={`SSE: ${sseState}`}
                 />
-                <span className="hidden sm:inline">Песочница</span>
-                <span className="font-mono font-semibold">{formatCountdown(remainingSeconds)}</span>
+                <span className="hidden sm:inline whitespace-nowrap">CoW</span>
+                <span className="font-mono font-semibold whitespace-nowrap">
+                  {formatCountdown(remainingSeconds)}
+                </span>
                 <button
                   type="button"
                   onClick={() => void clearSandbox()}
                   title="Удалить текущую песочницу и вернуться к базовым 90 дням"
                   aria-label="Сбросить песочницу"
-                  className="ml-0.5 rounded p-0.5 text-indigo-700 hover:bg-indigo-100"
+                  className="ml-touch -mr-1.5 -my-1.5 md:m-0 md:p-0.5 text-[#0D4F55] hover:bg-[#BFD3D4]/40 cursor-pointer"
                 >
-                  <IconX size={12} />
+                  <IconX size={13} />
                 </button>
               </div>
             ) : (
               <span
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-600"
+                className="inline-flex items-center gap-1.5 border border-[#E2E0D8] bg-[#ECEAE3] px-2 py-1 text-[11px] font-medium text-[#52504A] whitespace-nowrap"
                 title="Режим просмотра: 0 записей в БД. Песочница создаётся лениво при первом изменении."
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                <span className="h-1.5 w-1.5 rounded-full bg-[#1F6E43] shrink-0" />
                 <span className="hidden sm:inline">База 90 дн. · Read-Only</span>
                 <span className="sm:hidden">90 дн.</span>
               </span>
@@ -153,18 +136,18 @@ export function Layout({
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-[1440px] px-3 py-4 sm:px-6 sm:py-5 pb-safe-nav md:pb-8">
+      <main className="mx-auto max-w-[1440px] px-3 py-3 sm:px-6 sm:py-4 pb-safe-nav md:pb-8">
         {children}
       </main>
 
-      {/* Mobile 360px Sticky Bottom Navigation (strictly 3 tabs) */}
+      {/* Mobile 360px Bottom Navigation (strictly 3 tabs, inset focus ring, >=44px targets) */}
       <nav
         aria-label="Мобильная навигация"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E2E6EC] bg-white/95 backdrop-blur md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E2E0D8] bg-white md:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
       >
         <div className="grid grid-cols-3">
-          {NAV_TABS.map(({ id, mobileLabel, Icon }) => {
+          {NAV_TABS.map(({ id, label, Icon }) => {
             const active = activeTab === id;
             return (
               <button
@@ -172,19 +155,21 @@ export function Layout({
                 type="button"
                 onClick={() => onSelectTab(id)}
                 aria-current={active ? "page" : undefined}
-                className={`flex flex-col items-center justify-center gap-0.5 py-2.5 text-[11px] font-medium transition-colors ${
-                  active ? "text-indigo-700" : "text-slate-500"
+                className={`flex min-h-[54px] flex-col items-center justify-center gap-1 border-t-2 py-1.5 text-[11px] transition-colors ${
+                  active
+                    ? "border-[#0D4F55] font-semibold text-[#0D4F55]"
+                    : "border-transparent font-medium text-[#52504A]"
                 }`}
               >
-                <div className="relative">
-                  <Icon size={18} />
+                <span className="relative inline-flex">
+                  <Icon size={17} />
                   {id === "incidents" && activeAnomaliesCount !== null && activeAnomaliesCount > 0 && (
-                    <span className="absolute -right-2.5 -top-1.5 rounded-full bg-rose-600 px-1 text-[9px] font-bold text-white tabular-nums">
+                    <span className="absolute -right-2.5 -top-1.5 min-w-[16px] rounded-[2px] bg-[#B42318] px-1 text-center font-mono text-[9px] font-bold leading-[14px] text-white tabular-nums">
                       {activeAnomaliesCount}
                     </span>
                   )}
-                </div>
-                <span className="truncate max-w-[110px]">{mobileLabel}</span>
+                </span>
+                <span className="truncate max-w-[110px]">{label}</span>
               </button>
             );
           })}

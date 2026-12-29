@@ -7,30 +7,40 @@ export const CHANNEL_LABELS: Record<string, string> = {
   b2b_1c: "B2B-Опт 1С",
 };
 
-export const CHANNEL_BADGE_CLASSES: Record<string, string> = {
-  wb: "bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200",
-  ozon: "bg-sky-50 text-sky-800 border-sky-200",
-  b2b_1c: "bg-amber-50 text-amber-800 border-amber-200",
+export const CHANNEL_MONO_LABELS: Record<string, string> = {
+  wb: "WB",
+  ozon: "OZON",
+  b2b_1c: "B2B·1С",
+};
+
+/** Mineral dot colors per channel (zero rainbow/fuchsia pastel pills). */
+export const CHANNEL_DOT_COLORS: Record<string, string> = {
+  wb: "#141413",
+  ozon: "#0D4F55",
+  b2b_1c: "#9A5B13",
 };
 
 export const ACCOUNTING_BADGE_META: Record<
   string,
-  { label: string; hint: string; tone: "amber" | "emerald" | "indigo" }
+  { label: string; token: string; hint: string; tone: "amber" | "emerald" | "indigo" }
 > = {
   estimated: {
-    label: "Оперативно",
+    label: "Открытая когорта 14–21 дн.",
+    token: "daily_ops · оценка",
     hint: "Оперативный контур daily_ops: часть заказов в открытой когорте выкупа (лаг 14–21 дн.).",
     tone: "amber",
   },
   settled: {
-    label: "Подтверждено отчётом",
+    label: "Закрыто отчётом / УПД",
+    token: "weekly_settlement",
     hint: "Расчётный контур weekly_settlement: когорты выкупов закрыты финансовыми отчётами.",
     tone: "emerald",
   },
   mixed: {
-    label: "Смешанно",
+    label: "Открытая когорта 14–21 дн.",
+    token: "mixed · оценка",
     hint: "Часть периода подтверждена weekly_settlement, свежие 14–21 дн. — в оперативной оценке.",
-    tone: "indigo",
+    tone: "amber",
   },
 };
 
@@ -38,22 +48,22 @@ export const SEVERITY_META: Record<
   string,
   { label: string; tone: "crimson" | "amber" | "indigo" | "slate"; dot: string }
 > = {
-  critical: { label: "Критично", tone: "crimson", dot: "#E11D48" },
-  high: { label: "Высокий", tone: "amber", dot: "#D97706" },
-  medium: { label: "Средний", tone: "indigo", dot: "#4F46E5" },
-  info: { label: "Инфо", tone: "slate", dot: "#64748B" },
+  critical: { label: "Критично", tone: "crimson", dot: "#B42318" },
+  high: { label: "Высокий", tone: "amber", dot: "#9A5B13" },
+  medium: { label: "Средний", tone: "indigo", dot: "#0D4F55" },
+  info: { label: "Инфо", tone: "slate", dot: "#78756D" },
 };
 
 export const STATUS_META: Record<
   string,
-  { label: string; tone: "crimson" | "amber" | "emerald" | "slate" | "indigo" }
+  { label: string; token: string; tone: "crimson" | "amber" | "emerald" | "slate" | "indigo" }
 > = {
-  new: { label: "Новый", tone: "crimson" },
-  notified: { label: "Отправлен в HITL", tone: "indigo" },
-  approved: { label: "Одобрен", tone: "emerald" },
-  dismissed: { label: "Отклонён", tone: "slate" },
-  resolved: { label: "Решён", tone: "emerald" },
-  abstained: { label: "Abstention", tone: "slate" },
+  new: { label: "Новый", token: "new", tone: "crimson" },
+  notified: { label: "На HITL", token: "notified", tone: "indigo" },
+  approved: { label: "Одобрен", token: "approved", tone: "emerald" },
+  dismissed: { label: "Отклонён", token: "dismissed", tone: "slate" },
+  resolved: { label: "Решён", token: "resolved", tone: "emerald" },
+  abstained: { label: "Данных недостаточно", token: "abstention", tone: "slate" },
 };
 
 export const PROPOSED_ACTION_LABELS: Record<string, string> = {
@@ -61,16 +71,16 @@ export const PROPOSED_ACTION_LABELS: Record<string, string> = {
   pause_ads_or_cap_bid: "Стоп-кран на зомби-рекламу / лимит ставки",
   draft_mp_dimension_dispute: "Черновик претензии на переобмер габаритов",
   draft_price_stoplist_and_task: "Стоп-лист цены и задача менеджеру",
-  insufficient_evidence: "Причина не подтверждена данными (Abstention)",
+  insufficient_evidence: "Причина не подтверждена данными (abstention)",
 };
 
 export const INVARIANT_LABELS: Record<string, string> = {
-  "INV-1": "INV-1 · Пробой чистой маржи",
-  "INV-2": "INV-2 · Габариты / логистика",
-  "INV-3": "INV-3 · Зомби-реклама при OOS",
-  "INV-4": "INV-4 · Провал выкупа когорты",
-  "INV-5": "INV-5 · Цена < COGS / CSV",
-  "INV-6": "INV-6 · Дрейф маржи 4 нед.",
+  "INV-1": "Пробой чистой маржи",
+  "INV-2": "Габариты / логистика",
+  "INV-3": "Зомби-реклама при OOS",
+  "INV-4": "Провал выкупа когорты",
+  "INV-5": "Цена ниже себестоимости",
+  "INV-6": "Дрейф маржи 4 нед.",
 };
 
 export const PROMO_LABELS: Record<string, string> = {
@@ -91,13 +101,13 @@ export const ACTOR_CHANNEL_LABELS: Record<string, string> = {
 
 export const INGEST_STATUS_META: Record<
   string,
-  { label: string; tone: "emerald" | "amber" | "crimson" | "slate" }
+  { label: string; token: string; tone: "emerald" | "amber" | "crimson" | "slate" }
 > = {
-  accepted: { label: "Принят", tone: "emerald" },
-  confirmed: { label: "Подтверждён вручную", tone: "emerald" },
-  soft_quarantine: { label: "Мягкий карантин (Soft Quarantine)", tone: "amber" },
-  hard_blocked: { label: "Заблокирован (Hard Blocked)", tone: "crimson" },
-  rejected: { label: "Отклонён", tone: "slate" },
+  accepted: { label: "Принят", token: "accepted", tone: "emerald" },
+  confirmed: { label: "Подтверждён вручную", token: "confirmed", tone: "emerald" },
+  soft_quarantine: { label: "Мягкий карантин", token: "soft_quarantine", tone: "amber" },
+  hard_blocked: { label: "Заблокирован", token: "hard_blocked", tone: "crimson" },
+  rejected: { label: "Отклонён", token: "rejected", tone: "slate" },
 };
 
 export const CB_STATE_META: Record<
@@ -154,6 +164,7 @@ export interface SampleCsvPresetInfo {
   channel: "wb" | "ozon" | "b2b_1c";
   encoding: string;
   expectedOutcome: string;
+  token: string;
   tone: "emerald" | "amber" | "crimson";
 }
 
@@ -162,32 +173,36 @@ export const SAMPLE_CSV_PRESETS: readonly SampleCsvPresetInfo[] = [
     id: "normal_wb",
     title: "Штатный импорт WB",
     channel: "wb",
-    encoding: "UTF-8 BOM · запятая",
-    expectedOutcome: "accepted → пересчёт CoW",
+    encoding: "UTF-8 BOM · ,",
+    expectedOutcome: "Принят",
+    token: "accepted",
     tone: "emerald",
   },
   {
     id: "promo_11_11_soft",
     title: "Промо-пик 11.11 (+75% заказов)",
     channel: "wb",
-    encoding: "UTF-8 · promo calendar",
-    expectedOutcome: "soft_quarantine (Confirm / Reject)",
+    encoding: "UTF-8 · promo",
+    expectedOutcome: "Карантин",
+    token: "soft_quarantine",
     tone: "amber",
   },
   {
     id: "broken_below_cogs_hard",
-    title: "Битый прайс B2B 1С (цена < COGS)",
+    title: "Битый прайс B2B 1С (< COGS)",
     channel: "b2b_1c",
-    encoding: "UTF-8 · точка с запятой",
-    expectedOutcome: "hard_blocked (Circuit Breaker)",
+    encoding: "UTF-8 · ;",
+    expectedOutcome: "Блок",
+    token: "hard_blocked · INV-5",
     tone: "crimson",
   },
   {
     id: "cp1251_semicolon",
     title: "Выгрузка 1С / Excel РФ (cp1251)",
     channel: "wb",
-    encoding: "Windows-1251 · русские заголовки",
-    expectedOutcome: "автодетекция cp1251 → accepted",
+    encoding: "cp1251 · ;",
+    expectedOutcome: "Принят",
+    token: "auto cp1251",
     tone: "emerald",
   },
 ];
@@ -211,7 +226,7 @@ export const VERIFIER_PRESETS: readonly {
   },
   {
     id: "raw_number_mutation",
-    label: "Подмена числа (галлюцинация)",
+    label: "Подмена числа",
     expectPass: false,
     hint: "Сырое число вне {{F_id}} — сработает Gate 1 (No Raw Numbers).",
   },
@@ -223,13 +238,13 @@ export const VERIFIER_PRESETS: readonly {
   },
   {
     id: "prompt_injection_url",
-    label: "Prompt Injection + URL",
+    label: "Injection + URL",
     expectPass: false,
-    hint: "Вредоносная ссылка / перевод реквизитов — сработает Gate 4 (Injection).",
+    hint: "Вредоносная ссылка / перевод реквизитов — сработает Gate 3/4.",
   },
   {
     id: "invalid_action_enum",
-    label: "Запрещённый action enum",
+    label: "Запрещённый action",
     expectPass: false,
     hint: "Попытка выставить цену напрямую — сработает Gate 3 (Action Enum).",
   },

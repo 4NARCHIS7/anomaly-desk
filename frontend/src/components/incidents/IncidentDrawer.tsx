@@ -21,8 +21,8 @@ import {
 } from "../../lib/format";
 import {
   ACTOR_CHANNEL_LABELS,
-  CHANNEL_BADGE_CLASSES,
-  CHANNEL_LABELS,
+  CHANNEL_DOT_COLORS,
+  CHANNEL_MONO_LABELS,
   INVARIANT_LABELS,
   PROPOSED_ACTION_LABELS,
   SEVERITY_META,
@@ -34,8 +34,8 @@ import {
   IconCheck,
   IconChevronDown,
   IconDownload,
+  IconLedger,
   IconShieldCheck,
-  IconSparkles,
   IconX,
 } from "../ui/Icons";
 import { Badge, InlineAlert, SkeletonBlock } from "../ui/Primitives";
@@ -191,13 +191,12 @@ export function IncidentDrawer({
                   <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
                     {sev && <Badge tone={sev.tone}>{sev.label}</Badge>}
                     {st && <Badge tone={st.tone}>{st.label}</Badge>}
-                    <span
-                      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${
-                        CHANNEL_BADGE_CLASSES[detail.channel_code] ??
-                        "bg-slate-100 text-slate-700 border-slate-200"
-                      }`}
-                    >
-                      {CHANNEL_LABELS[detail.channel_code] ?? detail.channel_code}
+                    <span className="ml-badge ml-badge-neutral font-mono">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: CHANNEL_DOT_COLORS[detail.channel_code] ?? "#78756D" }}
+                      />
+                      {CHANNEL_MONO_LABELS[detail.channel_code] ?? detail.channel_code}
                     </span>
                     {detail.invariant_code && (
                       <Badge tone="slate">
@@ -304,8 +303,8 @@ export function IncidentDrawer({
               <section className="rounded-xl border border-[#E2E6EC] bg-white p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <IconSparkles size={16} className="text-indigo-600" />
-                    <h3 className="text-sm font-bold text-slate-900">
+                    <IconLedger size={16} className="text-[#0D4F55]" />
+                    <h3 className="text-sm font-bold text-[#141413]">
                       Grounded AI &amp; FactLedger
                     </h3>
                   </div>
@@ -320,7 +319,7 @@ export function IncidentDrawer({
                       onClick={() => void handleRunExplain(true)}
                       className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
                     >
-                      <IconSparkles size={13} />
+                      <IconShieldCheck size={13} />
                       <span>{explaining ? "Проверяю FactLedger..." : "Сформировать разбор"}</span>
                     </button>
                   )}

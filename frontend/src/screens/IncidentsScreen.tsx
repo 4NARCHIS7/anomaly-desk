@@ -37,8 +37,8 @@ import {
 } from "../lib/format";
 import {
   ACCOUNTING_BADGE_META,
-  CHANNEL_BADGE_CLASSES,
-  CHANNEL_LABELS,
+  CHANNEL_DOT_COLORS,
+  CHANNEL_MONO_LABELS,
   INVARIANT_LABELS,
   PROPOSED_ACTION_LABELS,
   SEVERITY_META,
@@ -410,13 +410,12 @@ export function IncidentsScreen({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Badge tone={sev.tone}>{sev.label}</Badge>
                       <Badge tone={st.tone}>{st.label}</Badge>
-                      <span
-                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${
-                          CHANNEL_BADGE_CLASSES[item.channel_code] ??
-                          "bg-slate-100 text-slate-700 border-slate-200"
-                        }`}
-                      >
-                        {CHANNEL_LABELS[item.channel_code] ?? item.channel_code}
+                      <span className="ml-badge ml-badge-neutral font-mono">
+                        <span
+                          className="h-1.5 w-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: CHANNEL_DOT_COLORS[item.channel_code] ?? "#78756D" }}
+                        />
+                        {CHANNEL_MONO_LABELS[item.channel_code] ?? item.channel_code}
                       </span>
                       {item.invariant_code && (
                         <Badge tone="slate">

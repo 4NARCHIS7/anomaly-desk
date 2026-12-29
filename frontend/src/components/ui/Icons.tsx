@@ -3,17 +3,19 @@ import type { SVGProps } from "react";
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
 function baseProps(size: number, props: SVGProps<SVGSVGElement>): SVGProps<SVGSVGElement> {
+  const { className, ...rest } = props;
   return {
     width: size,
     height: size,
     viewBox: "0 0 24 24",
     fill: "none",
     stroke: "currentColor",
-    strokeWidth: 1.8,
+    strokeWidth: 1.7,
     strokeLinecap: "round",
     strokeLinejoin: "round",
     "aria-hidden": true,
-    ...props,
+    className: className ? `shrink-0 ${className}` : "shrink-0",
+    ...rest,
   };
 }
 
@@ -83,15 +85,6 @@ export function IconUpload({ size = 16, ...props }: IconProps) {
   );
 }
 
-export function IconSend({ size = 16, ...props }: IconProps) {
-  return (
-    <svg {...baseProps(size, props)}>
-      <path d="m22 2-7 20-4-9-9-4Z" />
-      <path d="M22 2 11 13" />
-    </svg>
-  );
-}
-
 export function IconCheck({ size = 16, ...props }: IconProps) {
   return (
     <svg {...baseProps(size, props)}>
@@ -127,14 +120,6 @@ export function IconChevronRight({ size = 16, ...props }: IconProps) {
   );
 }
 
-export function IconSparkles({ size = 16, ...props }: IconProps) {
-  return (
-    <svg {...baseProps(size, props)}>
-      <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0Z" />
-    </svg>
-  );
-}
-
 export function IconExternalLink({ size = 14, ...props }: IconProps) {
   return (
     <svg {...baseProps(size, props)}>
@@ -151,6 +136,25 @@ export function IconWebhook({ size = 16, ...props }: IconProps) {
       <path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2" />
       <path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06" />
       <path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8" />
+    </svg>
+  );
+}
+
+export function IconLedger({ size = 16, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="M3 9h18" />
+      <path d="M9 9v12" />
+    </svg>
+  );
+}
+
+export function IconSend({ size = 16, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="m22 2-7 20-4-9-9-4Z" />
+      <path d="M22 2 11 13" />
     </svg>
   );
 }
