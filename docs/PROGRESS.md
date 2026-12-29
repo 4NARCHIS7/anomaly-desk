@@ -1,0 +1,18 @@
+# AnomalyDesk — Project Progress & Roadmap
+
+Tracks stage-by-stage delivery, accepted ADRs, and verification status.
+
+## Accepted Architecture Decisions
+- [ADR-0001](decisions/ADR-0001-architecture-and-vps-budget.md) — Core stack (`FastAPI`, `PG 16`, `Alembic`, `SKIP LOCKED` Outbox, CoW sandbox, static React/TS via CI, 7 GB VPS budget).
+- [ADR-0002](decisions/ADR-0002-deterministic-math-and-fact-ledger.md) — Deterministic math (Additive Waterfall + Shapley, MAD/DOW floor, 6 RF invariants, 2-tier Circuit Breaker, `FactLedger` + `{{F_id}}` Fail-Closed Verifier, MCP, 2-layer Eval).
+
+## Stages Overview
+
+| Stage | Scope | Mode Recommendation | Status |
+|---|---|---|---|
+| **Stage 0** | Repo structure, `AGENTS.md`/`CLAUDE.md`, `.agents/` skills & hooks, `ADR-0001/0002`, `uv`/FastAPI skeleton, PG 16 Compose, GitHub CI | Focused chat | In Progress |
+| **Stage 1** | Alembic migrations (~12 tables), 90-day RF seed (`WB` + `Ozon` + `B2B-Опт`, 5 anomalies + 1 Abstention), CSV ingest (`UTF-8`/`cp1251`), 2-tier Circuit Breaker, CoW sandbox + GC | Fresh chat (`/plan`) | Pending |
+| **Stage 2** | Deterministic analytics engine (Waterfall, 3-factor Shapley, MAD/DOW floor + OOS filter, 6 RF invariants, SQL Period Audit, `FactLedger`), FastAPI REST API + OpenAPI | Fresh chat | Pending |
+| **Stage 3** | Grounded AI (`Deterministic-First Routing`, OpenAI-compatible client + fallback + cache/budget), Fail-Closed `{{F_id}}` Verifier, read-only stdio MCP server, 30–35 case Eval suite | Fresh chat (`/goal` for Eval gates) | Pending |
+| **Stage 4** | `asyncio` `SKIP LOCKED` worker + Transactional Outbox (retries/DLQ/CB), HITL state machine (`version` lock + audit log), Telegram bot (deep-link + SSE), HMAC Webhook Inspector, CSV/XLSX/MD export | Fresh chat (`/plan`) | Pending |
+| **Stage 5** | React + TS + Vite + Tailwind v4 + uPlot + `openapi-typescript` (3 screens, 360px, 0 CDN), GHCR multi-stage CI, isolated Caddy/Docker VPS deploy (`217.30.10.236`), final `AUDIT.md` & README | Fresh chat (`/teamwork` + `/browser` + manual VPS deploy) | Pending |

@@ -1,0 +1,20 @@
+# Security & Operational Audit (`AUDIT.md`)
+
+Living security and operational checklist for **AnomalyDesk**. Updated as each stage introduces new attack surfaces or controls.
+
+## Threat Model & Hard Controls
+
+| Area | Threat | Control | Target Stage | Status |
+|---|---|---|---|---|
+| **Secrets Hygiene** | Leakage of LLM API keys, Telegram token, DB password, HMAC secret in Git or logs | `.gitignore` blocks `.env*`; `SecretStr` in `pydantic-settings`; `.agents/hooks/pre_tool_guard.py` blocks staging `.env` or raw keys; CI check | Stage 0 | Implemented |
+| **Monetary Integrity** | Floating-point drift or LLM numerical hallucination in P&L reports | PostgreSQL `NUMERIC(14,2)` + Python `Decimal`; 0% LLM math; `FactLedger` + `{{F_id}}` Fail-Closed Verifier (no raw numeric literals) | Stage 1–3 | Planned |
+| **Indirect Prompt Injection** | Adversarial instructions hidden in WB/Ozon buyer reviews, SKU titles, or uploaded CSV cells | Zero LLM write/SQL tools; random-nonce delimiters around untrusted text; strict `proposed_action` enum allowlist; 8-case adversarial CI eval (`100%` gate) | Stage 3 | Planned |
+| **SSRF on Webhooks** | Public demo visitor pointing outgoing webhook to internal VPS/cloud metadata IPs (`127.0.0.1`, `169.254.169.254`, Docker network) | Public demo routes only to built-in local **Webhook Inspector** sink; self-hosted mode enforces `WEBHOOK_ALLOWED_HOSTS` allowlist + private/loopback IP block post-DNS | Stage 4 | Planned |
+| **Public Sandbox DoS / Disk Fill** | Bots filling 7 GB VPS disk via CSV uploads or cloning datasets | Copy-on-Write (`sandbox_overrides` CTE, read-only 90d base), TTL 30–120m, max 25 active sandboxes, CSV ≤ 2 MB / 10k rows, 1 session/IP, background GC, Docker log rotation (`10m × 3`) | Stage 1 & 4 | Planned |
+| **LLM Budget Exhaustion** | Public traffic draining API balance | Deterministic-First Routing (`$0` when SQL explains anomaly); pre-cached demo incidents by `(evidence_hash, prompt_version)`; IP rate-limit + DB daily cap (`$0.50`) + template fallback | Stage 3 | Planned |
+| **HITL Blast Radius** | Accidental or malicious Telegram click corrupting live marketplace prices/1C | No direct write tokens to WB/Ozon/1C; HITL actions strictly bounded enum (quarantine, ad-pause proposal, dispute draft, stop-list task); optimistic locking (`version`) + immutable `anomaly_audit_log` | Stage 4 | Planned |
+| **VPS Neighbor Isolation** | Affecting live Meeting Copilot on `217.30.10.236` | Dedicated Docker Compose project & network, strict `mem_limit` (`≤576 MB` total peak), `max_wal_size=256MB`, zero `npm build`/Ollama on VPS, Caddy route isolation | Stage 0 & 5 | Planned |
+| **RF Accessibility (No VPN)** | Blocked assets or slow loads from Russia | Zero external CDN links in frontend; self-hosted `.woff2` fonts; static bundle `<120 KB` gzip | Stage 5 | Planned |
+
+## Audit Log
+- **2026-12-29 (Stage 0):** Initial threat model established; `.gitignore`, `.env.example`, `SecretStr` settings policy, and `PreToolUse` safety hook active.
