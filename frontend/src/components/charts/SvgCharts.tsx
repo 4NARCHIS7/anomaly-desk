@@ -6,7 +6,6 @@ import type {
 } from "../../api/types";
 import {
   formatDateRu,
-  formatPct,
   formatRatioPct,
   formatRub,
   formatRubAxis,
@@ -396,7 +395,7 @@ export function WaterfallChart({ waterfall }: { waterfall: WaterfallPayload }) {
           </div>
           {waterfall.baseline_margin_pct && (
             <div className="text-[11px] text-slate-500">
-              маржа {formatPct(waterfall.baseline_margin_pct)}
+              маржа {formatRatioPct(waterfall.baseline_margin_pct)}
             </div>
           )}
         </div>
@@ -428,7 +427,7 @@ export function WaterfallChart({ waterfall }: { waterfall: WaterfallPayload }) {
           </div>
           {waterfall.current_margin_pct && (
             <div className="text-[11px] text-slate-500">
-              маржа {formatPct(waterfall.current_margin_pct)}
+              маржа {formatRatioPct(waterfall.current_margin_pct)}
             </div>
           )}
         </div>

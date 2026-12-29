@@ -30,7 +30,7 @@ import {
 } from "../components/ui/Primitives";
 import {
   formatDateRangeRu,
-  formatPct,
+  formatRatioPct,
   formatRub,
   isNegativeDecimal,
   isPositiveDecimal,
@@ -79,7 +79,7 @@ function PnlDeltaBadge({ row }: { row: OverviewPnlRow }) {
       className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${color}`}
     >
       <span>{formatRub(row.delta_rub, { showSign: true })}</span>
-      {row.delta_pct && <span>({formatPct(row.delta_pct, { showSign: true })})</span>}
+      {row.delta_pct && <span>({formatRatioPct(row.delta_pct, { showSign: true })})</span>}
     </span>
   );
 }
@@ -193,7 +193,7 @@ export function IncidentsScreen({
             <Badge tone={accMeta.tone} title={accMeta.hint} className="py-1">
               <span>Контур: {accMeta.label}</span>
               <span className="font-mono text-[10px] opacity-80">
-                (откр. когорты {formatPct(overview.open_cohort_share_pct, { decimals: 0 })})
+                (откр. когорты {formatRatioPct(overview.open_cohort_share_pct, { decimals: 0 })})
               </span>
             </Badge>
           )}
@@ -243,7 +243,7 @@ export function IncidentsScreen({
                         tone={isNegativeDecimal(row.margin_pct) ? "crimson" : "emerald"}
                         className="font-mono tabular-nums"
                       >
-                        маржа {formatPct(row.margin_pct)}
+                        маржа {formatRatioPct(row.margin_pct)}
                       </Badge>
                     )}
                   </div>
