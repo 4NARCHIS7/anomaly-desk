@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from backend.app import APP_NAME, APP_VERSION
+from backend.app.api.routers import analytics, anomalies, overview, sandboxes
 from backend.app.config import Settings
 from backend.app.db import build_async_engine, build_session_factory, check_database_ready
 
@@ -96,6 +97,11 @@ def create_app(
         )
         code = status.HTTP_200_OK if is_ready else status.HTTP_503_SERVICE_UNAVAILABLE
         return JSONResponse(status_code=code, content=payload.model_dump())
+
+    application.include_router(overview.router)
+    application.include_router(anomalies.router)
+    application.include_router(analytics.router)
+    application.include_router(sandboxes.router)
 
     return application
 
