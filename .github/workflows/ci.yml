@@ -51,10 +51,13 @@ jobs:
         run: uv run ruff format --check .
 
       - name: Mypy strict type check
-        run: uv run mypy backend
+        run: uv run mypy backend eval
 
       - name: Pytest (unit + live PostgreSQL 16 readiness)
         env:
           DATABASE_URL: postgresql+psycopg://anomalydesk:anomalydesk_test_password@127.0.0.1:5432/anomalydesk_test
           RUN_LIVE_DB_TESTS: "1"
         run: uv run pytest -v
+
+      - name: CI Eval Release Gates (34 cases, $0 deterministic)
+        run: uv run python -m eval.run

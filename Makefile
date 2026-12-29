@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test check run db-up db-down migrate seed
+.PHONY: install lint format typecheck test eval warm-ai-cache check run db-up db-down migrate seed
 
 install:
 	uv sync --group dev
@@ -12,10 +12,16 @@ format:
 	uv run ruff check --fix .
 
 typecheck:
-	uv run mypy backend
+	uv run mypy backend eval
 
 test:
 	uv run pytest
+
+eval:
+	uv run python -m eval.run
+
+warm-ai-cache:
+	uv run python -m backend.app.ai
 
 check: lint typecheck test
 
