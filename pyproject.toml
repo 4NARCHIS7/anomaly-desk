@@ -29,6 +29,8 @@ src = ["backend"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC", "RUF"]
+# Allow authentic Russian copy (e.g. "со", "а", "1С", "–") in string literals
+ignore = ["RUF001"]
 
 [tool.ruff.format]
 quote-style = "double"
