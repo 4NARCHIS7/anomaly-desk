@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from backend.app import APP_NAME, APP_VERSION
 from backend.app.ai.budget import IpHourlyRateLimiter
-from backend.app.api.routers import ai, analytics, anomalies, overview, sandboxes
+from backend.app.api.routers import ai, analytics, anomalies, overview, runtime, sandboxes
 from backend.app.config import Settings
 from backend.app.db import build_async_engine, build_session_factory, check_database_ready
 
@@ -111,6 +111,7 @@ def create_app(
     application.include_router(analytics.router)
     application.include_router(sandboxes.router)
     application.include_router(ai.router)
+    application.include_router(runtime.router)
 
     return application
 

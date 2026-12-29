@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test eval warm-ai-cache check run db-up db-down migrate seed
+.PHONY: install lint format typecheck test eval warm-ai-cache check run worker db-up db-down migrate seed
 
 install:
 	uv sync --group dev
@@ -27,6 +27,9 @@ check: lint typecheck test
 
 run:
 	uv run uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
+
+worker:
+	uv run python -m backend.app.worker
 
 db-up:
 	docker compose up -d db
