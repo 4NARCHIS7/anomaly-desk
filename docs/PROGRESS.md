@@ -11,8 +11,8 @@ Tracks stage-by-stage delivery, accepted ADRs, and verification status.
 | Stage | Scope | Mode Recommendation | Status | Key Commits |
 |---|---|---|---|---|
 | **Stage 0** | Repo structure, `AGENTS.md`/`CLAUDE.md`, `.agents/` skills & hooks, `ADR-0001/0002`, `uv`/FastAPI skeleton, PG 16 Compose, GitHub CI | Focused chat | **Done (2026-12-29)** | `0801160`, `cbfd804`, `46637f9`, `02acbec` |
-| **Stage 1** | Alembic migrations (~12 tables), 90-day RF seed (`WB` + `Ozon` + `B2B-Опт`, 5 anomalies + 1 Abstention), CSV ingest (`UTF-8`/`cp1251`), 2-tier Circuit Breaker, CoW sandbox + GC | Fresh chat (`/plan`) | Next | — |
-| **Stage 2** | Deterministic analytics engine (Waterfall, 3-factor Shapley, MAD/DOW floor + OOS filter, 6 RF invariants, SQL Period Audit, `FactLedger`), FastAPI REST API + OpenAPI | Fresh chat | Pending | — |
+| **Stage 1** | Alembic migrations (13 tables), 90-day RF seed (`WB` + `Ozon` + `B2B-Опт`, 5 anomalies + 1 Abstention), CSV ingest (`UTF-8`/`BOM`/`cp1251`), 2-tier Circuit Breaker, CoW sandbox + TTL GC | Fresh chat (`/plan`) | **Done (2026-12-29)** | `ff3378b`, `0e0d5ab`, `89b047c`, `fbae051` |
+| **Stage 2** | Deterministic analytics engine (Waterfall, 3-factor Shapley, MAD/DOW floor + OOS filter, 6 RF invariants, SQL Period Audit, `FactLedger`), FastAPI REST API + OpenAPI | Fresh chat | Next | — |
 | **Stage 3** | Grounded AI (`Deterministic-First Routing`, OpenAI-compatible client + fallback + cache/budget), Fail-Closed `{{F_id}}` Verifier, read-only stdio MCP server, 30–35 case Eval suite | Fresh chat (`/goal` for Eval gates) | Pending | — |
 | **Stage 4** | `asyncio` `SKIP LOCKED` worker + Transactional Outbox (retries/DLQ/CB), HITL state machine (`version` lock + audit log), Telegram bot (deep-link + SSE), HMAC Webhook Inspector, CSV/XLSX/MD export | Fresh chat (`/plan`) | Pending | — |
 | **Stage 5** | React + TS + Vite + Tailwind v4 + uPlot + `openapi-typescript` (3 screens, 360px, 0 CDN), GHCR multi-stage CI, isolated Caddy/Docker VPS deploy (`217.30.10.236`), final `AUDIT.md` & README | Fresh chat (`/teamwork` + `/browser` + manual VPS deploy) | Pending | — |
