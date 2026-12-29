@@ -1,4 +1,4 @@
-"""Schema contract tests: 13 tables, zero FLOAT, canonical HITL statuses, Alembic round-trip."""
+"""Schema contract tests: 14 tables, zero FLOAT, canonical HITL statuses, Alembic round-trip."""
 
 from __future__ import annotations
 
@@ -29,10 +29,11 @@ EXPECTED_TABLES = {
     "anomaly_audit_log",
     "outbox_jobs",
     "webhook_deliveries",
+    "llm_usage_daily",
 }
 
 
-def test_metadata_contains_exact_13_tables_and_zero_float_columns() -> None:
+def test_metadata_contains_exact_14_tables_and_zero_float_columns() -> None:
     assert set(Base.metadata.tables.keys()) == EXPECTED_TABLES
 
     float_columns: list[str] = []

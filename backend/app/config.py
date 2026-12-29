@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     llm_model: str = "deepseek-chat"
     llm_api_key: SecretStr = SecretStr("")
     llm_daily_budget_usd: Decimal = Field(default=Decimal("0.50"), ge=Decimal("0.00"))
+    llm_ip_hourly_limit: int = Field(default=5, ge=1, le=1000)
+    llm_timeout_seconds: int = Field(default=20, ge=3, le=120)
 
     telegram_bot_token: SecretStr = SecretStr("")
     telegram_bot_username: str = ""

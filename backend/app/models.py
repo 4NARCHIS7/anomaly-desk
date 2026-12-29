@@ -1,4 +1,4 @@
-"""SQLAlchemy 2.0 PostgreSQL 16 ledger models (13 tables, NUMERIC(14,2), zero FLOAT)."""
+"""SQLAlchemy 2.0 PostgreSQL 16 ledger models (14 tables, NUMERIC(14,2), zero FLOAT)."""
 
 from __future__ import annotations
 
@@ -42,6 +42,7 @@ RATE = Numeric(6, 4)
 PCT = Numeric(8, 4)
 DIM_CM = Numeric(8, 2)
 VOL_L = Numeric(10, 3)
+USD_COST = Numeric(10, 6)
 
 
 class Base(DeclarativeBase):
@@ -657,5 +658,26 @@ class WebhookDelivery(Base):
     attempt_number: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="pending")
     created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class LlmUsageDaily(Base):
+    """Daily LLM token and USD spend ledger enforcing the hard daily budget cap."""
+
+    __tablename__ = "llm_usage_daily"
+    __table_args__ = (
+        CheckConstraint("request_count >= 0", name="request_count_nonneg"),
+        CheckConstraint("input_tokens >= 0", name="input_tokens_nonneg"),
+        CheckConstraint("output_tokens >= 0", name="output_tokens_nonneg"),
+        CheckConstraint("spent_usd >= 0", name="spent_usd_nonneg"),
+    )
+
+    usage_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    request_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    spent_usd: Mapped[Decimal] = mapped_column(USD_COST, nullable=False, server_default="0.000000")
+    updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
