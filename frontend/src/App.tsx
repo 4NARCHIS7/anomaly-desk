@@ -3,14 +3,23 @@ import { Layout, type ScreenTab } from "./components/Layout";
 import { Card } from "./components/ui/Primitives";
 import { SandboxProvider, useSandbox } from "./lib/sandbox";
 import { useSandboxSse, type SseEventEnvelope } from "./lib/useSse";
+import { IncidentsScreen } from "./screens/IncidentsScreen";
 
 function AppShell() {
   const { session } = useSandbox();
   const [activeTab, setActiveTab] = useState<ScreenTab>("incidents");
-  const [lastSseTick, setLastSseTick] = useState(0);
+  const [selectedAnomalyId, setSelectedAnomalyId] = useState<string | null>(null);
+  const [activeAnomaliesCount, setActiveAnomaliesCount] = useState<number | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
 
-  const handleSseEvent = useCallback((_eventType: string, _payload: SseEventEnvelope) => {
-    setLastSseTick((n) => n + 1);
+  const handleSseEvent = useCallback((eventType: string, payload: SseEventEnvelope) => {
+    if (eventType === "hitl.updated" || eventType === "webhook.delivery" || eventType === "outbox.dlq") {
+      setRefreshTick((n) => n + 1);
+    }
+    if (eventType === "hitl.updated" && typeof payload.anomaly_id === "string") {
+      // Keep drawer synced if cloned or updated via Telegram
+      setSelectedAnomalyId((cur) => (cur ? cur : null));
+    }
   }, []);
 
   const sseState = useSandboxSse(session?.token ?? null, handleSseEvent);
@@ -20,12 +29,20 @@ function AppShell() {
       activeTab={activeTab}
       onSelectTab={setActiveTab}
       sseState={sseState}
-      activeAnomaliesCount={null}
+      activeAnomaliesCount={activeAnomaliesCount}
     >
-      <Card className="p-6 text-sm text-slate-600">
-        AnomalyDesk SPA scaffold ready — active tab: <strong>{activeTab}</strong> (SSE events:{" "}
-        {lastSseTick}).
-      </Card>
+      {activeTab === "incidents" ? (
+        <IncidentsScreen
+          refreshTick={refreshTick}
+          selectedAnomalyId={selectedAnomalyId}
+          onSelectAnomaly={setSelectedAnomalyId}
+          onActiveCountChange={setActiveAnomaliesCount}
+        />
+      ) : (
+        <Card className="p-6 text-sm text-slate-600">
+          Экран «{activeTab === "sandbox" ? "Песочница и CSV" : "Eval & Runtime"}» будет подключён на следующем шаге.
+        </Card>
+      )}
     </Layout>
   );
 }
