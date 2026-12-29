@@ -1,0 +1,51 @@
+name: anomalydesk
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: anomalydesk-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-anomalydesk}
+      POSTGRES_USER: ${POSTGRES_USER:-anomalydesk}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-anomalydesk_dev}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=96MB
+      - -c
+      - effective_cache_size=192MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - max_wal_size=256MB
+      - -c
+      - min_wal_size=64MB
+      - -c
+      - max_connections=40
+      - -c
+      - autovacuum_naptime=30s
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - anomalydesk_pgdata:/var/lib/postgresql/data
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-anomalydesk} -d ${POSTGRES_DB:-anomalydesk}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - anomalydesk-net
+
+volumes:
+  anomalydesk_pgdata:
+
+networks:
+  anomalydesk-net:
+    driver: bridge

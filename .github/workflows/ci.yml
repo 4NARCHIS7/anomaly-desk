@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend-check:
+    name: Lint, Typecheck & Test (PostgreSQL 16)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: anomalydesk_test
+          POSTGRES_USER: anomalydesk
+          POSTGRES_PASSWORD: anomalydesk_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U anomalydesk -d anomalydesk_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Sync dependencies
+        run: uv sync --frozen --group dev
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format check
+        run: uv run ruff format --check .
+
+      - name: Mypy strict type check
+        run: uv run mypy backend
+
+      - name: Pytest (unit + live PostgreSQL 16 readiness)
+        env:
+          DATABASE_URL: postgresql+psycopg://anomalydesk:anomalydesk_test_password@127.0.0.1:5432/anomalydesk_test
+          RUN_LIVE_DB_TESTS: "1"
+        run: uv run pytest -v
