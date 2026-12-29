@@ -14,9 +14,18 @@ from pydantic import BaseModel
 
 from backend.app import APP_NAME, APP_VERSION
 from backend.app.ai.budget import IpHourlyRateLimiter
-from backend.app.api.routers import ai, analytics, anomalies, overview, runtime, sandboxes
+from backend.app.api.routers import (
+    ai,
+    analytics,
+    anomalies,
+    integrations,
+    overview,
+    runtime,
+    sandboxes,
+)
 from backend.app.config import Settings
 from backend.app.db import build_async_engine, build_session_factory, check_database_ready
+from backend.app.integrations.sse import SseHub
 
 DBReadinessProbe = Callable[[], Awaitable[bool]]
 DEFAULT_EVAL_REPORT_PATH = Path(__file__).resolve().parents[2] / "eval" / "latest_report.json"
@@ -44,6 +53,7 @@ def create_app(
     settings: Settings | None = None,
     db_probe: DBReadinessProbe | None = None,
     eval_report_path: Path | None = None,
+    enable_sse_listener: bool | None = None,
 ) -> FastAPI:
     """Create and wire the AnomalyDesk FastAPI application."""
     cfg = settings or Settings()
@@ -55,6 +65,13 @@ def create_app(
     engine = build_async_engine(cfg)
     session_factory = build_session_factory(engine)
     ip_rate_limiter = IpHourlyRateLimiter(max_requests=cfg.llm_ip_hourly_limit)
+    sse_hub = SseHub(
+        max_connections=cfg.sse_max_connections,
+        max_per_sandbox=cfg.sse_max_per_sandbox,
+    )
+    should_listen = (
+        enable_sse_listener if enable_sse_listener is not None else cfg.app_env != "test"
+    )
     report_path = eval_report_path or DEFAULT_EVAL_REPORT_PATH
     probe: DBReadinessProbe = db_probe or (lambda: check_database_ready(engine))
 
@@ -64,10 +81,14 @@ def create_app(
         application.state.engine = engine
         application.state.session_factory = session_factory
         application.state.ip_rate_limiter = ip_rate_limiter
+        application.state.sse_hub = sse_hub
         application.state.eval_report_path = report_path
+        if should_listen:
+            sse_hub.start_pg_listener(cfg.database_url.get_secret_value())
         try:
             yield
         finally:
+            await sse_hub.stop()
             await engine.dispose()
 
     application = FastAPI(
@@ -112,6 +133,7 @@ def create_app(
     application.include_router(sandboxes.router)
     application.include_router(ai.router)
     application.include_router(runtime.router)
+    application.include_router(integrations.router)
 
     return application
 

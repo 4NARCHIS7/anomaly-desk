@@ -10,12 +10,19 @@ import signal
 
 from backend.app.config import Settings
 from backend.app.db import build_async_engine, build_session_factory
+from backend.app.domain.enums import OutboxJobType
+from backend.app.integrations.telegram import deliver_telegram_job
+from backend.app.integrations.webhooks import deliver_webhook_job
 from backend.app.worker.runner import JobHandler, OutboxWorker
 
 
 def build_default_handlers() -> dict[str, JobHandler]:
-    """Assemble registered Outbox handlers (wired in Stage 4 Commit 4)."""
-    return {}
+    """Assemble production Outbox job handlers (SSRF-safe webhooks + two-mode Telegram)."""
+    return {
+        OutboxJobType.WEBHOOK_DELIVER.value: deliver_webhook_job,
+        OutboxJobType.TELEGRAM_SEND_CARD.value: deliver_telegram_job,
+        OutboxJobType.TELEGRAM_EDIT_CARD.value: deliver_telegram_job,
+    }
 
 
 async def _run_cli(once: bool, run_gc: bool) -> None:
