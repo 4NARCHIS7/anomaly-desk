@@ -43,10 +43,10 @@ import { FactLineagePopover, FactSegments } from "./FactSegments";
 import { TelegramPreviewCard } from "./TelegramPreviewCard";
 
 const ROUTE_LABELS: Record<string, string> = {
-  deterministic_skip: "Deterministic-First ($0 · 0 мс)",
-  cache_hit: "Pre-warmed PG Cache ($0)",
-  llm_verified: "LLM + 4-Gate Verifier PASS",
-  deterministic_fallback: "Fail-Closed Fallback (ai_degraded)",
+  deterministic_skip: "Без LLM · $0 · 0 мс",
+  cache_hit: "PG Cache · $0",
+  llm_verified: "LLM + 4-Gate PASS",
+  deterministic_fallback: "Fallback · ai_degraded",
 };
 
 export function IncidentDrawer({
@@ -146,19 +146,15 @@ export function IncidentDrawer({
   };
 
   const handleHitlSuccess = (res: HitlActionResponse) => {
-    const targetId = res.anomaly.id;
-    onIncidentMutated(targetId);
-    void loadDetail(targetId);
+    onIncidentMutated(res.anomaly.id);
+    void loadDetail(res.anomaly.id);
   };
 
   const sev = detail ? (SEVERITY_META[detail.severity] ?? SEVERITY_META.info) : null;
   const st = detail ? (STATUS_META[detail.status] ?? STATUS_META.new) : null;
 
-  // 4-step Execution Trail state
   const step2Done = Boolean(detail?.has_fact_ledger && (explanation?.verifier.passed ?? true));
-  const step3Done = Boolean(
-    detail && ["approved", "dismissed", "resolved"].includes(detail.status),
-  );
+  const step3Done = Boolean(detail && ["approved", "dismissed", "resolved"].includes(detail.status));
   const step4Done = Boolean(
     detail &&
       (detail.status === "resolved" ||
@@ -167,7 +163,7 @@ export function IncidentDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-end bg-slate-950/45 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-end justify-end bg-[#141413]/35"
       onClick={onClose}
     >
       <div
@@ -175,22 +171,27 @@ export function IncidentDrawer({
         aria-modal="true"
         aria-label={detail ? detail.title_ru : "Карточка инцидента"}
         onClick={(ev) => ev.stopPropagation()}
-        className="flex h-[92vh] w-full flex-col rounded-t-2xl bg-[#F7F8FA] shadow-2xl lg:h-full lg:max-w-[740px] lg:rounded-t-none lg:rounded-l-2xl overflow-hidden"
+        className="flex h-[94vh] w-full flex-col border-t border-[#C9C6BC] bg-[#F4F3EF] lg:h-full lg:max-w-[680px] lg:border-t-0 lg:border-l overflow-hidden"
       >
-        {/* Mobile Sheet Handle */}
+        {/* Mobile Sheet Grabber */}
         <div className="flex justify-center bg-white pt-2 pb-1 lg:hidden">
-          <span className="h-1 w-10 rounded-full bg-slate-300" />
+          <span className="h-1 w-9 bg-[#C9C6BC]" />
         </div>
 
-        {/* Sticky Drawer Header */}
-        <div className="border-b border-[#E2E6EC] bg-white px-4 py-3 sm:px-5">
-          <div className="flex items-start justify-between gap-3">
+        {/* Sticky Flat Header */}
+        <div className="border-b border-[#E2E0D8] bg-white px-4 py-3 sm:px-5">
+          <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
               {detail ? (
                 <>
-                  <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                  <div className="mb-1 flex flex-wrap items-center gap-1.5">
                     {sev && <Badge tone={sev.tone}>{sev.label}</Badge>}
-                    {st && <Badge tone={st.tone}>{st.label}</Badge>}
+                    {st && (
+                      <Badge tone={st.tone}>
+                        <span>{st.label}</span>
+                        <span className="font-mono text-[10px] opacity-75">· {st.token}</span>
+                      </Badge>
+                    )}
                     <span className="ml-badge ml-badge-neutral font-mono">
                       <span
                         className="h-1.5 w-1.5 rounded-full shrink-0"
@@ -199,31 +200,33 @@ export function IncidentDrawer({
                       {CHANNEL_MONO_LABELS[detail.channel_code] ?? detail.channel_code}
                     </span>
                     {detail.invariant_code && (
-                      <Badge tone="slate">
-                        {INVARIANT_LABELS[detail.invariant_code] ?? detail.invariant_code}
-                      </Badge>
+                      <span className="ml-mono-token">
+                        {detail.invariant_code} · {INVARIANT_LABELS[detail.invariant_code] ?? ""}
+                      </span>
                     )}
-                    {detail.sandbox_id && <Badge tone="indigo">CoW песочница</Badge>}
-                    <span className="font-mono text-[11px] text-slate-400">v{detail.version}</span>
+                    {detail.sandbox_id && <Badge tone="indigo">CoW</Badge>}
                   </div>
-                  <h2 className="text-[15px] sm:text-base font-bold leading-snug text-slate-900">
+                  <h2 className="text-[15px] sm:text-[16px] font-bold leading-snug text-[#141413]">
                     {detail.title_ru}
                   </h2>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500">
-                    <span>{formatDateRangeRu(detail.period_start, detail.period_end)}</span>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[#52504A]">
+                    <span className="tabular-nums">
+                      {formatDateRangeRu(detail.period_start, detail.period_end)}
+                    </span>
                     {detail.sku_code && (
-                      <span className="font-mono text-slate-700">
+                      <span className="font-mono text-[#141413]">
                         {detail.sku_code}
                         {detail.size_code ? ` · ${detail.size_code}` : ""}
                       </span>
                     )}
                     {detail.warehouse_code && <span>Склад: {detail.warehouse_code}</span>}
+                    <span className="ml-mono-token">v{detail.version}</span>
                     {detail.estimated_impact_rub && (
                       <span
-                        className={`font-mono font-bold tabular-nums ${
+                        className={`font-semibold tabular-nums ${
                           isNegativeDecimal(detail.estimated_impact_rub)
-                            ? "text-rose-700"
-                            : "text-emerald-700"
+                            ? "text-[#B42318]"
+                            : "text-[#1F6E43]"
                         }`}
                       >
                         Эффект: {formatRub(detail.estimated_impact_rub, { showSign: true })}
@@ -243,29 +246,28 @@ export function IncidentDrawer({
               type="button"
               onClick={onClose}
               aria-label="Закрыть карточку"
-              className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+              className="ml-touch -mr-2 -mt-1 md:m-0 border border-[#C9C6BC] bg-white p-1.5 text-[#52504A] hover:bg-[#ECEAE3] hover:text-[#141413] cursor-pointer"
             >
               <IconX size={18} />
             </button>
           </div>
 
-          {/* Export row */}
           {detail && (
-            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
-              <span className="font-mono text-[10px] text-slate-400">
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E0D8] pt-2">
+              <span className="ml-mono-token">
                 FactLedger SHA-256: {detail.fact_ledger.evidence_hash.slice(0, 12)}…
               </span>
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] text-slate-500 hidden sm:inline">Экспорт:</span>
+              <div className="flex items-center gap-1">
+                <span className="hidden sm:inline text-[11px] text-[#78756D] mr-0.5">Экспорт:</span>
                 {(["csv", "xlsx", "md"] as const).map((fmt) => (
                   <button
                     key={fmt}
                     type="button"
                     disabled={exporting !== null}
                     onClick={() => void handleExport(fmt)}
-                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[11px] font-medium uppercase text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                    className="ml-btn ml-btn-ghost ml-btn-sm font-mono uppercase"
                   >
-                    <IconDownload size={12} />
+                    <IconDownload size={11} />
                     <span>{exporting === fmt ? "…" : fmt}</span>
                   </button>
                 ))}
@@ -274,53 +276,52 @@ export function IncidentDrawer({
           )}
         </div>
 
-        {/* Scrollable Drawer Body */}
-        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-5 space-y-4">
+        {/* Scrollable Body */}
+        <div className="flex-1 overflow-y-auto px-3 py-3 sm:px-5 sm:py-4 space-y-3">
           {errorMsg && <InlineAlert tone="crimson">{errorMsg}</InlineAlert>}
 
           {loading && !detail ? (
             <div className="space-y-3">
-              <SkeletonBlock className="h-32 w-full rounded-xl" />
-              <SkeletonBlock className="h-44 w-full rounded-xl" />
-              <SkeletonBlock className="h-40 w-full rounded-xl" />
+              <SkeletonBlock className="h-32 w-full" />
+              <SkeletonBlock className="h-44 w-full" />
+              <SkeletonBlock className="h-40 w-full" />
             </div>
           ) : detail ? (
             <>
-              {/* Honest Abstention Notice */}
               {(detail.is_abstention || detail.status === "abstained") && (
                 <InlineAlert
                   tone="slate"
-                  title="Честный Abstention — причина не подтверждена данными"
+                  title="Данных недостаточно · abstention"
                 >
-                  Когорта выкупа ещё открыта (лаг 14–21 дн.) либо в отзывах и{" "}
-                  <code className="font-mono">ops_events</code> нет статистически подтверждённой
-                  первопричины. Кнопка подтверждения действия заблокирована (на бэкенде{" "}
-                  <code className="font-mono">409 Conflict</code>) до закрытия расчётного отчёта.
+                  Когорта выкупа открыта (лаг 14–21 дн.) либо в отзывах и{" "}
+                  <code className="font-mono">ops_events</code> нет подтверждённой первопричины.
+                  Одобрение заблокировано (на сервере <code className="font-mono">409 Conflict</code>)
+                  до закрытия отчёта.
                 </InlineAlert>
               )}
 
-              {/* 1. Grounded AI & Clickable {{F_id}} FactLedger Block */}
-              <section className="rounded-xl border border-[#E2E6EC] bg-white p-4 space-y-3">
+              {/* 1. Grounded AI & FactLedger Editorial Column */}
+              <section className="ml-sheet p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <IconLedger size={16} className="text-[#0D4F55]" />
-                    <h3 className="text-sm font-bold text-[#141413]">
-                      Grounded AI &amp; FactLedger
+                    <h3 className="text-[13px] font-bold text-[#141413]">
+                      Grounded AI и FactLedger
                     </h3>
                   </div>
                   {explanation ? (
                     <Badge tone={explanation.ai_degraded ? "amber" : "emerald"}>
-                      {ROUTE_LABELS[explanation.route] ?? explanation.route}
+                      <span className="font-mono">{ROUTE_LABELS[explanation.route] ?? explanation.route}</span>
                     </Badge>
                   ) : (
                     <button
                       type="button"
                       disabled={explaining}
                       onClick={() => void handleRunExplain(true)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                      className="ml-btn ml-btn-primary"
                     >
                       <IconShieldCheck size={13} />
-                      <span>{explaining ? "Проверяю FactLedger..." : "Сформировать разбор"}</span>
+                      <span>{explaining ? "Проверяю…" : "Сформировать разбор"}</span>
                     </button>
                   )}
                 </div>
@@ -334,11 +335,10 @@ export function IncidentDrawer({
                       </InlineAlert>
                     )}
 
-                    {/* Main grounded summary with clickable {{F_id}} & {{Q_id}} chips */}
-                    <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-3">
-                      <div className="mb-1 text-[11px] font-medium text-slate-500">
-                        Нажмите на любой чип <span className="font-mono text-indigo-700">F1..Fn</span>,
-                        чтобы проверить формулу, SQL-фильтр и row_count:
+                    <div className="border-l-2 border-[#0D4F55] bg-[#F8F7F3] px-3.5 py-2.5">
+                      <div className="mb-1 text-[11px] text-[#78756D]">
+                        Нажмите на подчёркнутое число (<span className="font-mono text-[#0D4F55]">F1..Fn</span>),
+                        чтобы открыть формулу и SQL-фильтр:
                       </div>
                       <FactSegments
                         segments={explanation.rendered_segments}
@@ -346,27 +346,17 @@ export function IncidentDrawer({
                       />
                     </div>
 
-                    {/* Root causes */}
                     {explanation.root_causes.length > 0 && (
-                      <div className="space-y-2">
-                        <div className="text-xs font-semibold text-slate-700">
-                          Подтверждённые факторы
-                        </div>
+                      <div className="divide-y divide-[#E2E0D8] border-y border-[#E2E0D8]">
                         {explanation.root_causes.map((rc, i) => (
-                          <div
-                            key={i}
-                            className="rounded-lg border border-slate-200/80 bg-white p-3 space-y-1.5"
-                          >
+                          <div key={i} className="py-2.5 space-y-1">
                             <div className="flex flex-wrap items-center justify-between gap-1.5">
-                              <span className="text-xs font-semibold text-slate-900">
+                              <span className="text-[12px] font-semibold text-[#141413]">
                                 {rc.title_ru}
                               </span>
-                              <div className="flex flex-wrap items-center gap-1">
+                              <div className="flex flex-wrap gap-1">
                                 {rc.event_ids.map((eid) => (
-                                  <span
-                                    key={eid}
-                                    className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700"
-                                  >
+                                  <span key={eid} className="ml-badge ml-badge-neutral font-mono">
                                     {eid}
                                   </span>
                                 ))}
@@ -375,46 +365,40 @@ export function IncidentDrawer({
                             <FactSegments
                               segments={rc.rendered_segments}
                               onSelectQuote={handleSelectQuote}
-                              className="text-xs leading-5 text-slate-700"
+                              className="text-[12px] leading-5 text-[#52504A]"
                             />
                           </div>
                         ))}
                       </div>
                     )}
 
-                    {/* Proposed bounded action draft */}
-                    <div className="rounded-lg border border-indigo-100 bg-indigo-50/40 p-3 space-y-1">
-                      <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <span className="text-[11px] font-semibold text-indigo-950">
-                          Рекомендуемое bounded-действие:
-                        </span>
-                        <span className="font-mono text-[10px] text-indigo-700">
-                          {explanation.proposed_action}
-                        </span>
+                    <div className="bg-[#F8F7F3] border border-[#E2E0D8] px-3 py-2.5 space-y-1">
+                      <div className="flex flex-wrap items-baseline justify-between gap-1.5">
+                        <span className="ml-kicker">Рекомендуемое bounded-действие</span>
+                        <span className="ml-mono-token">{explanation.proposed_action}</span>
                       </div>
-                      <div className="text-xs font-medium text-slate-800">
+                      <div className="text-[12px] font-semibold text-[#141413]">
                         {PROPOSED_ACTION_LABELS[explanation.proposed_action] ??
                           explanation.proposed_action}
                       </div>
                       <FactSegments
                         segments={explanation.action_draft_segments}
                         onSelectQuote={handleSelectQuote}
-                        className="text-xs leading-5 text-slate-700"
+                        className="text-[12px] leading-5 text-[#52504A]"
                       />
                     </div>
 
-                    {/* Verifier 4-gate summary bar */}
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                      <span className="inline-flex items-center gap-1 font-medium text-slate-600">
-                        <IconShieldCheck size={14} className="text-emerald-600" />
+                      <span className="inline-flex items-center gap-1 font-medium text-[#52504A]">
+                        <IconShieldCheck size={13} className="text-[#1F6E43]" />
                         Verifier:
                       </span>
                       {(
                         [
                           ["no_raw_numbers", "0 сырых чисел"],
                           ["exact_quotes", "Точные цитаты"],
-                          ["action_enum_and_draft", "Action enum & draft"],
-                          ["lineage_render", "FactLedger lineage"],
+                          ["action_enum_and_draft", "Action enum"],
+                          ["lineage_render", "Lineage"],
                         ] as const
                       ).map(([k, lbl]) => {
                         const ok = explanation.verifier.gates[k];
@@ -427,24 +411,21 @@ export function IncidentDrawer({
                     </div>
                   </div>
                 ) : (
-                  <p className="text-xs text-slate-500">
-                    Для свежего инцидента песочницы разбор ещё не сгенерирован. Нажмите кнопку выше
-                    для детерминированной / LLM-верификации через FactLedger.
+                  <p className="text-xs text-[#78756D]">
+                    Для нового инцидента песочницы разбор ещё не сформирован.
                   </p>
                 )}
 
-                {/* Full FactLedger chips expandable strip */}
-                <div className="border-t border-slate-100 pt-2.5">
+                {/* Expandable FactLedger strip */}
+                <div className="border-t border-[#E2E0D8] pt-2">
                   <button
                     type="button"
                     onClick={() => setShowAllFacts((v) => !v)}
-                    className="flex w-full items-center justify-between text-xs font-medium text-slate-600 hover:text-slate-900"
+                    className="flex w-full items-center justify-between text-[12px] font-medium text-[#52504A] hover:text-[#141413] cursor-pointer"
                   >
-                    <span>
-                      Все факты FactLedger ({detail.fact_ledger.facts.length} шт.)
-                    </span>
+                    <span>Все факты FactLedger ({detail.fact_ledger.facts.length})</span>
                     <IconChevronDown
-                      size={15}
+                      size={14}
                       className={`transition-transform ${showAllFacts ? "rotate-180" : ""}`}
                     />
                   </button>
@@ -453,6 +434,7 @@ export function IncidentDrawer({
                       <div className="flex flex-wrap gap-1.5">
                         {detail.fact_ledger.facts.map((f) => {
                           const active = inspectedTableFact?.id === f.id;
+                          const neg = isNegativeDecimal(f.raw_value);
                           return (
                             <button
                               key={f.id}
@@ -460,14 +442,16 @@ export function IncidentDrawer({
                               onClick={() =>
                                 setInspectedTableFact((prev) => (prev?.id === f.id ? null : f))
                               }
-                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs tabular-nums ${
+                              className={`inline-flex items-center gap-1 border px-2 py-1 text-[11px] tabular-nums cursor-pointer ${
                                 active
-                                  ? "border-indigo-500 bg-indigo-600 text-white"
-                                  : "border-slate-200 bg-slate-50 text-slate-800 hover:border-indigo-300"
+                                  ? "border-[#0D4F55] bg-[#0D4F55] text-white"
+                                  : "border-[#C9C6BC] bg-white text-[#141413] hover:bg-[#ECEAE3]"
                               }`}
                             >
-                              <span className="font-mono text-[10px] font-bold">{f.id}</span>
-                              <span>{f.formatted_ru}</span>
+                              <span className="font-mono text-[10px] font-semibold">{f.id}</span>
+                              <span className={!active && neg ? "text-[#B42318]" : ""}>
+                                {f.formatted_ru}
+                              </span>
                             </button>
                           );
                         })}
@@ -483,99 +467,91 @@ export function IncidentDrawer({
                 </div>
               </section>
 
-              {/* 2. P&L Waterfall & 3-Factor Shapley */}
-              <div className="grid grid-cols-1 gap-4">
-                <section className="rounded-xl border border-[#E2E6EC] bg-white p-4 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold text-slate-900">
-                      Аддитивный P&amp;L Waterfall
-                    </h3>
-                    <span className="font-mono text-[11px] text-slate-500">
-                      {formatDateRangeRu(
-                        detail.fact_ledger.baseline_start,
-                        detail.fact_ledger.baseline_end,
-                      )}{" "}
-                      → {formatDateRangeRu(detail.period_start, detail.period_end)}
-                    </span>
-                  </div>
-                  <WaterfallChart waterfall={detail.waterfall} />
-                </section>
-
-                <section className="rounded-xl border border-[#E2E6EC] bg-white p-4 space-y-2.5">
-                  <h3 className="text-sm font-bold text-slate-900">
-                    3-факторный Shapley (выручка)
+              {/* 2. Stepped P&L Waterfall */}
+              <section className="ml-sheet p-4 space-y-2.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="text-[13px] font-bold text-[#141413]">
+                    Аддитивный P&amp;L Waterfall
                   </h3>
-                  <ShapleyChart shapley={detail.shapley} />
-                </section>
-              </div>
+                  <span className="ml-mono-token">
+                    {formatDateRangeRu(
+                      detail.fact_ledger.baseline_start,
+                      detail.fact_ledger.baseline_end,
+                    )}{" "}
+                    → {formatDateRangeRu(detail.period_start, detail.period_end)}
+                  </span>
+                </div>
+                <WaterfallChart waterfall={detail.waterfall} />
+              </section>
 
-              {/* 3. Quotes (Q_id) & Ops Events (E_id) */}
+              {/* 3. 3-Factor Shapley */}
+              <section className="ml-sheet p-4 space-y-2">
+                <h3 className="text-[13px] font-bold text-[#141413]">
+                  3-факторный Shapley (выручка)
+                </h3>
+                <ShapleyChart shapley={detail.shapley} />
+              </section>
+
+              {/* 4. Primary Evidence (Q_id & E_id) */}
               {(detail.reviews.length > 0 || detail.ops_events.length > 0) && (
-                <section className="rounded-xl border border-[#E2E6EC] bg-white p-4 space-y-3">
-                  <h3 className="text-sm font-bold text-slate-900">
-                    Первичные доказательства (отзывы Q_id и события E_id)
+                <section className="ml-sheet p-4 space-y-3">
+                  <h3 className="text-[13px] font-bold text-[#141413]">
+                    Первичные доказательства (отзывы и события)
                   </h3>
 
                   {detail.ops_events.length > 0 && (
                     <div className="space-y-1.5">
-                      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                        Операционный журнал (ops_events)
-                      </div>
-                      {detail.ops_events.map((ev) => (
-                        <div
-                          key={ev.id}
-                          className="flex items-start gap-2 rounded-lg border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-xs"
-                        >
-                          <span className="mt-0.5 shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
-                            {ev.id}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-slate-900">{ev.summary_ru}</div>
-                            <div className="mt-0.5 flex flex-wrap gap-2 text-[11px] text-slate-500">
-                              <span>{formatDateRu(ev.event_date, true)}</span>
-                              <span className="font-mono">{ev.event_type}</span>
-                              <span>actor: {ev.actor}</span>
+                      <div className="ml-kicker">Операционный журнал · ops_events</div>
+                      <div className="divide-y divide-[#E2E0D8] border-y border-[#E2E0D8]">
+                        {detail.ops_events.map((ev) => (
+                          <div key={ev.id} className="flex items-start gap-2.5 py-2 text-[12px]">
+                            <span className="mt-0.5 shrink-0 bg-[#141413] px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                              {ev.id}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[#141413]">{ev.summary_ru}</div>
+                              <div className="mt-0.5 flex flex-wrap gap-2 ml-mono-token">
+                                <span>{formatDateRu(ev.event_date, true)}</span>
+                                <span>{ev.event_type}</span>
+                                <span>actor: {ev.actor}</span>
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      ))}
+                        ))}
+                      </div>
                     </div>
                   )}
 
                   {detail.reviews.length > 0 && (
                     <div className="space-y-1.5">
-                      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                        Отзывы и возвраты ПВЗ (дословные строки БД)
-                      </div>
+                      <div className="ml-kicker">Отзывы и возвраты ПВЗ (дословные строки БД)</div>
                       {detail.reviews.map((rev) => {
                         const isHi = highlightedQuoteId === rev.id;
                         return (
                           <div
                             key={rev.id}
                             id={`quote-card-${rev.id}`}
-                            className={`rounded-lg border px-3 py-2 text-xs transition-all ${
+                            className={`border px-3 py-2 text-[12px] transition-colors ${
                               isHi
-                                ? "border-amber-400 bg-amber-50 ring-2 ring-amber-200"
-                                : "border-slate-200/80 bg-white"
+                                ? "border-[#9A5B13] border-l-2 bg-[#F6EFE2]"
+                                : "border-[#E2E0D8] bg-[#F8F7F3]"
                             }`}
                           >
                             <div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-[11px]">
                               <div className="flex items-center gap-1.5">
-                                <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-900">
+                                <span className="ml-badge ml-badge-warn font-mono font-semibold">
                                   {rev.id}
                                 </span>
-                                <span className="font-mono text-slate-600">{rev.external_ref}</span>
+                                <span className="ml-mono-token">{rev.external_ref}</span>
                                 {rev.size_code && (
-                                  <span className="rounded bg-slate-100 px-1 text-[10px] text-slate-700">
-                                    разм. {rev.size_code}
-                                  </span>
+                                  <span className="ml-badge ml-badge-neutral">разм. {rev.size_code}</span>
                                 )}
                               </div>
-                              <span className="text-slate-500 tabular-nums">
+                              <span className="text-[#52504A] tabular-nums">
                                 ★ {rev.rating}/5 · {formatDateRu(rev.review_date)}
                               </span>
                             </div>
-                            <p className="text-slate-800 leading-5">«{rev.exact_text_ru}»</p>
+                            <p className="text-[#141413] leading-5">«{rev.exact_text_ru}»</p>
                           </div>
                         );
                       })}
@@ -584,11 +560,14 @@ export function IncidentDrawer({
                 </section>
               )}
 
-              {/* 4. In-App Telegram Preview (Wired to Real PG HITL State Machine) */}
+              {/* 5. Authentic Dark Telegram Night HITL Preview */}
               <section className="space-y-2">
-                <h3 className="text-sm font-bold text-slate-900">
-                  HITL-подтверждение (In-App Telegram Preview)
-                </h3>
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3 className="text-[13px] font-bold text-[#141413]">
+                    HITL-подтверждение · Telegram Preview
+                  </h3>
+                  <span className="ml-mono-token">ACID · version lock · Outbox</span>
+                </div>
                 <TelegramPreviewCard
                   anomalyId={detail.id}
                   version={detail.version}
@@ -598,13 +577,13 @@ export function IncidentDrawer({
                 />
               </section>
 
-              {/* 5. 4-Step Execution & Immutable Audit Trail */}
-              <section className="rounded-xl border border-[#E2E6EC] bg-white p-4 space-y-3">
-                <h3 className="text-sm font-bold text-slate-900">
+              {/* 6. 4-Step Execution & Immutable Audit Trail (zero truncation) */}
+              <section className="ml-sheet p-4 space-y-3">
+                <h3 className="text-[13px] font-bold text-[#141413]">
                   4-шаговый Execution &amp; Audit Trail
                 </h3>
 
-                <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <ol className="ml-hairline-grid grid-cols-2 sm:grid-cols-4">
                   {[
                     { num: "1", title: "SQL Детект", done: true },
                     { num: "2", title: "FactLedger & Verifier", done: step2Done },
@@ -613,61 +592,61 @@ export function IncidentDrawer({
                   ].map((s) => (
                     <li
                       key={s.num}
-                      className={`rounded-lg border px-2.5 py-2 text-xs ${
-                        s.done
-                          ? "border-emerald-200 bg-emerald-50/70 text-emerald-950"
-                          : "border-slate-200 bg-slate-50 text-slate-500"
+                      className={`px-2.5 py-2 text-[11px] leading-snug ${
+                        s.done ? "bg-[#E8F2EC] text-[#164F30]" : "bg-[#F8F7F3] text-[#78756D]"
                       }`}
                     >
-                      <div className="flex items-center gap-1.5 font-semibold">
+                      <div className="flex items-start gap-1.5 font-semibold">
                         <span
-                          className={`flex h-4 w-4 items-center justify-center rounded-full text-[10px] ${
-                            s.done ? "bg-emerald-600 text-white" : "bg-slate-200 text-slate-600"
+                          className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] ${
+                            s.done ? "bg-[#1F6E43] text-white" : "bg-[#C9C6BC] text-[#141413]"
                           }`}
                         >
                           {s.done ? <IconCheck size={10} /> : s.num}
                         </span>
-                        <span className="truncate">{s.title}</span>
+                        <span>{s.title}</span>
                       </div>
                     </li>
                   ))}
                 </ol>
 
                 {detail.audit_trail.length > 0 ? (
-                  <div className="space-y-1.5">
-                    {detail.audit_trail.map((entry) => (
-                      <div
-                        key={entry.id}
-                        className="rounded-lg border border-slate-200/80 bg-slate-50/60 px-3 py-2 text-xs"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-1">
-                          <div className="flex flex-wrap items-center gap-1.5 font-medium text-slate-900">
-                            <span className="font-mono text-[11px] text-slate-500">
-                              {entry.from_status ?? "init"} → {entry.to_status}
+                  <div className="divide-y divide-[#E2E0D8] border-y border-[#E2E0D8]">
+                    {detail.audit_trail.map((entry) => {
+                      const fromLabel = entry.from_status
+                        ? (STATUS_META[entry.from_status]?.label ?? entry.from_status)
+                        : "Регистрация";
+                      const toLabel = STATUS_META[entry.to_status]?.label ?? entry.to_status;
+                      return (
+                        <div key={entry.id} className="py-2 text-[12px] space-y-0.5">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-medium text-[#141413]">
+                                {fromLabel} → {toLabel}
+                              </span>
+                              <Badge tone="indigo">
+                                {ACTOR_CHANNEL_LABELS[entry.actor_channel] ?? entry.actor_channel}
+                              </Badge>
+                            </div>
+                            <span className="ml-mono-token tabular-nums">
+                              {formatDateTimeRu(entry.created_at)}
                             </span>
-                            <Badge tone="indigo">
-                              {ACTOR_CHANNEL_LABELS[entry.actor_channel] ?? entry.actor_channel}
-                            </Badge>
                           </div>
-                          <span className="font-mono text-[10px] text-slate-500 tabular-nums">
-                            {formatDateTimeRu(entry.created_at)}
-                          </span>
+                          {entry.reason && (
+                            <p className="text-[#52504A]">{entry.reason}</p>
+                          )}
+                          {entry.idempotency_key && (
+                            <div className="ml-mono-token truncate">
+                              idempotency_key: {entry.idempotency_key}
+                            </div>
+                          )}
                         </div>
-                        {entry.reason && (
-                          <p className="mt-1 text-slate-700">Комментарий: {entry.reason}</p>
-                        )}
-                        {entry.idempotency_key && (
-                          <div className="mt-0.5 font-mono text-[10px] text-slate-400 truncate">
-                            Idempotency-Key: {entry.idempotency_key}
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : (
-                  <p className="text-xs text-slate-500">
-                    Записей HITL-переходов пока нет — нажмите кнопку в Telegram Preview выше, чтобы
-                    зафиксировать идемпотентный аудит и поставить задачу в Transactional Outbox.
+                  <p className="text-xs text-[#78756D]">
+                    Записей HITL-переходов пока нет.
                   </p>
                 )}
               </section>

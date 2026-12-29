@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FactEntry, RenderedFactChip, RenderedSegment } from "../../api/types";
+import { isNegativeDecimal } from "../../lib/format";
 import { IconX } from "../ui/Icons";
 
 interface InspectedFact {
@@ -27,13 +28,13 @@ function fromChip(chip: RenderedFactChip): InspectedFact {
 }
 
 /**
- * Renders verified Grounded AI segments with clickable {{F_id}} lineage chips
- * and {{Q_id}} quote chips (strict React text nodes, zero raw HTML injection).
+ * Renders verified Grounded AI segments with calm Mineral Ledger {{F_id}} underline chips
+ * and full untruncated {{Q_id}} quotes (strict React text nodes, zero raw HTML injection).
  */
 export function FactSegments({
   segments,
   onSelectQuote,
-  className = "text-[13px] leading-6 text-slate-800",
+  className = "text-[13px] leading-6 text-[#141413]",
 }: {
   segments: readonly RenderedSegment[];
   onSelectQuote?: (quoteId: string) => void;
@@ -50,6 +51,7 @@ export function FactSegments({
           }
           if (seg.type === "fact_chip") {
             const isOpen = selectedFact?.id === seg.fact_id;
+            const neg = isNegativeDecimal(seg.raw_value);
             return (
               <button
                 key={`${seg.fact_id}-${idx}`}
@@ -61,17 +63,15 @@ export function FactSegments({
                     prev?.id === seg.fact_id ? null : fromChip(seg),
                   )
                 }
-                className={`mx-0.5 inline-flex items-baseline gap-1 rounded-md border px-1.5 py-0.5 text-[12px] font-semibold tabular-nums transition-colors align-baseline ${
-                  isOpen
-                    ? "border-indigo-500 bg-indigo-600 text-white shadow-sm"
-                    : "border-indigo-200 bg-indigo-50 text-indigo-900 hover:border-indigo-300 hover:bg-indigo-100"
-                }`}
-                title={`FactLedger ${seg.fact_id}: нажмите, чтобы проверить формулу и SQL-фильтр`}
+                className="ml-fact-chip align-baseline"
+                title={`FactLedger ${seg.fact_id}: формула и SQL-фильтр`}
               >
-                <span>{seg.formatted_ru}</span>
+                <span className={!isOpen && neg ? "text-[#B42318]" : ""}>
+                  {seg.formatted_ru}
+                </span>
                 <span
-                  className={`font-mono text-[10px] font-semibold ${
-                    isOpen ? "text-indigo-100" : "text-indigo-600"
+                  className={`font-mono text-[10px] font-medium ${
+                    isOpen ? "text-white/80" : "text-[#0D4F55]"
                   }`}
                 >
                   {seg.fact_id}
@@ -79,20 +79,20 @@ export function FactSegments({
               </button>
             );
           }
-          // quote_chip
+          // Full untruncated quote chip
           return (
             <button
               key={`${seg.quote_id}-${idx}`}
               type="button"
               data-quote-id={seg.quote_id}
               onClick={() => onSelectQuote?.(seg.quote_id)}
-              className="mx-0.5 inline-flex items-baseline gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-950 hover:bg-amber-100 align-baseline"
-              title={`Цитата ${seg.quote_id} (${seg.external_ref}) — показать источник`}
+              className="mx-0.5 inline border-b border-dashed border-[#9A5B13] bg-[#F6EFE2]/70 px-1 py-0 text-left text-[12px] text-[#141413] hover:bg-[#F6EFE2] cursor-pointer align-baseline"
+              title={`Цитата ${seg.quote_id} (${seg.external_ref})`}
             >
-              <span className="font-mono text-[10px] font-semibold text-amber-800">
+              <span className="mr-1 font-mono text-[10px] font-semibold text-[#9A5B13]">
                 {seg.quote_id}
               </span>
-              <span className="max-w-[180px] truncate">«{seg.exact_text_ru}»</span>
+              <span>«{seg.exact_text_ru}»</span>
             </button>
           );
         })}
@@ -112,21 +112,38 @@ export function FactLineagePopover({
   fact: InspectedFact | FactEntry;
   onClose: () => void;
 }) {
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        ev.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+
+  const neg = isNegativeDecimal(fact.raw_value);
+
   return (
     <div
       role="dialog"
       aria-label={`Детали факта ${fact.id}`}
-      className="mt-2 rounded-lg border border-indigo-200 bg-indigo-50/60 p-3 text-xs text-slate-800 shadow-sm"
+      className="mt-2 border border-[#C9C6BC] border-l-2 border-l-[#0D4F55] bg-[#F8F7F3] p-3 text-xs text-[#141413]"
     >
       <div className="mb-2 flex items-start justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="rounded bg-indigo-600 px-1.5 py-0.5 font-mono text-[11px] font-bold text-white">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <span className="bg-[#0D4F55] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white">
             {`{{${fact.id}}}`}
           </span>
-          <span className="font-mono text-[11px] font-semibold text-indigo-950">
+          <span className="font-mono text-[11px] font-semibold text-[#141413]">
             {fact.metric}
           </span>
-          <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-900 border border-indigo-100 tabular-nums">
+          <span
+            className={`font-semibold tabular-nums ${
+              neg ? "text-[#B42318]" : "text-[#141413]"
+            }`}
+          >
             {fact.formatted_ru}
           </span>
         </div>
@@ -134,40 +151,32 @@ export function FactLineagePopover({
           type="button"
           onClick={onClose}
           aria-label="Закрыть детали факта"
-          className="rounded p-0.5 text-slate-500 hover:bg-indigo-100 hover:text-slate-900"
+          className="ml-touch -mr-2 -my-2 md:m-0 md:p-1 text-[#52504A] hover:bg-[#ECEAE3] hover:text-[#141413] cursor-pointer"
         >
-          <IconX size={14} />
+          <IconX size={15} />
         </button>
       </div>
 
-      <dl className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-        <div className="rounded border border-indigo-100 bg-white px-2.5 py-1.5">
-          <dt className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
-            Точное значение (Decimal)
-          </dt>
-          <dd className="mt-0.5 font-mono text-[11px] font-semibold text-slate-900 tabular-nums">
-            {fact.raw_value} <span className="text-slate-400">({fact.unit})</span>
+      <dl className="ml-hairline-grid grid-cols-1 sm:grid-cols-2">
+        <div className="bg-white px-2.5 py-1.5">
+          <dt className="ml-kicker">Decimal</dt>
+          <dd className="mt-0.5 font-mono text-[11px] font-semibold text-[#141413] tabular-nums">
+            {fact.raw_value} <span className="font-normal text-[#78756D]">({fact.unit})</span>
           </dd>
         </div>
-        <div className="rounded border border-indigo-100 bg-white px-2.5 py-1.5">
-          <dt className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
-            Агрегировано строк (row_count)
-          </dt>
-          <dd className="mt-0.5 font-mono text-[11px] font-semibold text-slate-900 tabular-nums">
+        <div className="bg-white px-2.5 py-1.5">
+          <dt className="ml-kicker">Строк (row_count)</dt>
+          <dd className="mt-0.5 font-mono text-[11px] font-semibold text-[#141413] tabular-nums">
             {fact.row_count}
           </dd>
         </div>
-        <div className="rounded border border-indigo-100 bg-white px-2.5 py-1.5 sm:col-span-2">
-          <dt className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
-            Формула
-          </dt>
-          <dd className="mt-0.5 text-[11px] text-slate-800">{fact.formula}</dd>
+        <div className="bg-white px-2.5 py-1.5 sm:col-span-2">
+          <dt className="ml-kicker">Формула</dt>
+          <dd className="mt-0.5 text-[11px] text-[#141413]">{fact.formula}</dd>
         </div>
-        <div className="rounded border border-indigo-100 bg-white px-2.5 py-1.5 sm:col-span-2">
-          <dt className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
-            SQL-фильтр
-          </dt>
-          <dd className="mt-0.5 break-all font-mono text-[11px] text-slate-700">
+        <div className="bg-white px-2.5 py-1.5 sm:col-span-2 min-w-0">
+          <dt className="ml-kicker mb-0.5">SQL-фильтр</dt>
+          <dd className="overflow-x-auto whitespace-pre bg-[#141413] px-2.5 py-1.5 font-mono text-[11px] leading-5 text-[#F4F3EF]">
             {fact.sql_filter}
           </dd>
         </div>

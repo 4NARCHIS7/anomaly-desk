@@ -550,114 +550,355 @@ export function ProfitTimeseriesChart({
 }
 
 /**
- * Additive P&L Waterfall diverging horizontal chart.
- * Reconciles baseline -> exact RUB component deltas -> current (Σ == Δ, works on negative margins).
+ * True stepped cumulative SVG P&L Waterfall Bridge.
+ * - Desktop (>= 480px): horizontal bridge with dashed vertical connectors, full labels, hatched < 0 zone.
+ * - Mobile (< 480px, incl. 360px): stacked cumulative SVG rails at 100% width (zero label clipping).
  */
 export function WaterfallChart({ waterfall }: { waterfall: WaterfallPayload }) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(600);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const measure = () => {
+      const next = Math.floor(el.getBoundingClientRect().width);
+      if (next > 120) setContainerWidth(next);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const baseVal = toSvgNumber(waterfall.baseline_net_profit_rub);
+  const endVal = toSvgNumber(waterfall.current_net_profit_rub);
   const nonZero = waterfall.components.filter((c) => toSvgNumber(c.delta_rub) !== 0);
   const items = nonZero.length > 0 ? nonZero : waterfall.components;
 
-  const maxAbs = Math.max(
-    100,
-    ...items.map((c) => Math.abs(toSvgNumber(c.delta_rub))),
-    Math.abs(toSvgNumber(waterfall.delta_net_profit_rub)),
-  );
+  interface BridgeStep {
+    key: string;
+    label: string;
+    deltaRaw: string;
+    start: number;
+    end: number;
+    isAnchor: boolean;
+    neg: boolean;
+  }
+
+  let running = baseVal;
+  const steps: BridgeStep[] = [
+    {
+      key: "__base",
+      label: "База (чистая прибыль)",
+      deltaRaw: waterfall.baseline_net_profit_rub,
+      start: 0,
+      end: baseVal,
+      isAnchor: true,
+      neg: baseVal < 0,
+    },
+  ];
+  for (const comp of items) {
+    const d = toSvgNumber(comp.delta_rub);
+    const next = running + d;
+    steps.push({
+      key: comp.name,
+      label: comp.label_ru,
+      deltaRaw: comp.delta_rub,
+      start: running,
+      end: next,
+      isAnchor: false,
+      neg: isNegativeDecimal(comp.delta_rub),
+    });
+    running = next;
+  }
+  steps.push({
+    key: "__end",
+    label: "Текущий период",
+    deltaRaw: waterfall.current_net_profit_rub,
+    start: 0,
+    end: endVal,
+    isAnchor: true,
+    neg: endVal < 0,
+  });
+
+  const allVals = [0, baseVal, endVal, ...steps.flatMap((s) => [s.start, s.end])];
+  const minV = Math.min(...allVals);
+  const maxV = Math.max(...allVals);
+  const padV = Math.max(Math.abs(maxV - minV) * 0.08, 100);
+  const dMin = minV < 0 ? minV - padV : 0;
+  const dMax = maxV > 0 ? maxV + padV : padV;
+  const dSpan = Math.max(dMax - dMin, 1);
+
+  const isMobile = containerWidth < 480;
+  const rowH = 26;
+  const gapY = 4;
+  const labelW = isMobile ? 0 : Math.min(200, Math.max(168, Math.floor(containerWidth * 0.34)));
+  const valueW = isMobile ? 0 : 108;
+  const trackW = Math.max(120, containerWidth - labelW - valueW - (isMobile ? 0 : 16));
+  const xOf = (val: number): number => ((val - dMin) / dSpan) * trackW;
+  const zeroX = xOf(0);
+  const patternId = isMobile ? "mlWfHatchMob" : "mlWfHatchDesk";
 
   return (
-    <div className="space-y-2.5">
-      <div className="grid grid-cols-3 gap-2 rounded-lg border border-slate-200 bg-slate-50/80 p-2.5 text-xs tabular-nums">
-        <div>
-          <div className="text-[11px] text-slate-500">База (прибыль)</div>
-          <div className="font-semibold text-slate-900">
+    <div ref={wrapRef} className="space-y-2.5 min-w-0">
+      {/* Compact hairline reconciliation header */}
+      <div className="ml-hairline-grid grid-cols-3 text-xs tabular-nums">
+        <div className="bg-[#F8F7F3] px-2.5 py-2">
+          <div className="ml-kicker">База</div>
+          <div className="mt-0.5 font-semibold text-[#141413]">
             {formatRub(waterfall.baseline_net_profit_rub)}
           </div>
           {waterfall.baseline_margin_pct && (
-            <div className="text-[11px] text-slate-500">
+            <div className="text-[10px] text-[#78756D]">
               маржа {formatRatioPct(waterfall.baseline_margin_pct)}
             </div>
           )}
         </div>
-        <div>
-          <div className="text-[11px] text-slate-500">Δ прибыли</div>
+        <div className="bg-[#F8F7F3] px-2.5 py-2">
+          <div className="ml-kicker">Δ прибыли</div>
           <div
-            className={`font-semibold ${
+            className={`mt-0.5 font-semibold ${
               isNegativeDecimal(waterfall.delta_net_profit_rub)
-                ? "text-rose-700"
-                : "text-emerald-700"
+                ? "text-[#B42318]"
+                : "text-[#1F6E43]"
             }`}
           >
             {formatRub(waterfall.delta_net_profit_rub, { showSign: true })}
           </div>
-          <div className="text-[11px] text-slate-500">
-            Σ = Δ (остаток {formatRub(waterfall.reconciliation_residual_rub, { decimals: 2 })})
+          <div className="font-mono text-[10px] text-[#78756D]">
+            Σ = Δ · ост. {formatRub(waterfall.reconciliation_residual_rub, { decimals: 2 })}
           </div>
         </div>
-        <div className="text-right">
-          <div className="text-[11px] text-slate-500">Текущий период</div>
+        <div className="bg-[#F8F7F3] px-2.5 py-2 text-right">
+          <div className="ml-kicker">Итог</div>
           <div
-            className={`font-semibold ${
+            className={`mt-0.5 font-semibold ${
               isNegativeDecimal(waterfall.current_net_profit_rub)
-                ? "text-rose-700"
-                : "text-slate-900"
+                ? "text-[#B42318]"
+                : "text-[#141413]"
             }`}
           >
             {formatRub(waterfall.current_net_profit_rub)}
           </div>
           {waterfall.current_margin_pct && (
-            <div className="text-[11px] text-slate-500">
+            <div className="text-[10px] text-[#78756D]">
               маржа {formatRatioPct(waterfall.current_margin_pct)}
             </div>
           )}
         </div>
       </div>
 
-      <div className="space-y-1.5">
-        {items.map((comp) => {
-          const val = toSvgNumber(comp.delta_rub);
-          const pctWidth = Math.min(100, Math.max(2, (Math.abs(val) / maxAbs) * 100));
-          const neg = isNegativeDecimal(comp.delta_rub);
-          return (
-            <div key={comp.name} className="grid grid-cols-[118px_1fr_92px] items-center gap-2 text-xs">
-              <span className="truncate text-slate-700" title={comp.label_ru}>
-                {comp.label_ru}
-              </span>
-              <div className="relative h-5 rounded bg-slate-100 overflow-hidden">
-                <div className="absolute left-1/2 top-0 bottom-0 w-px bg-slate-300" />
-                {neg ? (
-                  <div
-                    className="absolute top-1 bottom-1 rounded-l bg-rose-500/85"
-                    style={{
-                      right: "50%",
-                      width: `${(pctWidth / 2).toFixed(1)}%`,
-                    }}
+      {/* Shared SVG hatch definition for negative-profit territory */}
+      <svg width="0" height="0" className="absolute pointer-events-none" aria-hidden="true">
+        <defs>
+          <pattern id={patternId} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width="6" height="6" fill="#F9EAE8" />
+            <line x1="0" y1="0" x2="0" y2="6" stroke="#B42318" strokeOpacity="0.32" strokeWidth="1.5" />
+          </pattern>
+        </defs>
+      </svg>
+
+      {isMobile ? (
+        /* Mobile stacked cumulative rails (100% width, zero clipped labels) */
+        <div className="divide-y divide-[#E2E0D8] border-y border-[#E2E0D8]">
+          {steps.map((s, idx) => {
+            const left = Math.min(xOf(s.start), xOf(s.end));
+            const right = Math.max(xOf(s.start), xOf(s.end));
+            const barW = Math.max(2, right - left);
+            const prevStep = idx > 0 ? steps[idx - 1] : null;
+            const belowZero = Math.min(s.start, s.end) < 0;
+            const fill = s.isAnchor
+              ? s.neg
+                ? `url(#${patternId})`
+                : "#141413"
+              : s.neg
+                ? belowZero
+                  ? `url(#${patternId})`
+                  : "#B42318"
+                : "#1F6E43";
+            const stroke = s.neg && (s.isAnchor || belowZero) ? "#B42318" : "none";
+            return (
+              <div key={s.key} className={`py-1.5 ${s.isAnchor ? "bg-[#F8F7F3] px-1" : ""}`}>
+                <div className="mb-1 flex items-baseline justify-between gap-2 text-[12px]">
+                  <span className={s.isAnchor ? "font-semibold text-[#141413]" : "text-[#52504A]"}>
+                    {s.label}
+                  </span>
+                  <span
+                    className={`font-semibold tabular-nums whitespace-nowrap ${
+                      s.isAnchor
+                        ? s.neg
+                          ? "text-[#B42318]"
+                          : "text-[#141413]"
+                        : s.neg
+                          ? "text-[#B42318]"
+                          : "text-[#1F6E43]"
+                    }`}
+                  >
+                    {formatRub(s.deltaRaw, { showSign: !s.isAnchor })}
+                  </span>
+                </div>
+                <svg
+                  width={trackW}
+                  height={16}
+                  viewBox={`0 0 ${trackW} 16`}
+                  className="block w-full"
+                  aria-hidden="true"
+                >
+                  {dMin < 0 && (
+                    <rect x={0} y={0} width={Math.max(0, zeroX)} height={16} fill="#F9EAE8" opacity="0.55" />
+                  )}
+                  <line x1={zeroX} y1={0} x2={zeroX} y2={16} stroke="#C9C6BC" strokeWidth="1" />
+                  {prevStep && !s.isAnchor && (
+                    <line
+                      x1={xOf(prevStep.end)}
+                      y1={0}
+                      x2={xOf(prevStep.end)}
+                      y2={16}
+                      stroke="#78756D"
+                      strokeWidth="1"
+                      strokeDasharray="2 2"
+                    />
+                  )}
+                  <rect
+                    x={left}
+                    y={3}
+                    width={barW}
+                    height={10}
+                    fill={fill}
+                    stroke={stroke}
+                    strokeWidth={stroke !== "none" ? 1 : 0}
                   />
-                ) : (
-                  <div
-                    className="absolute top-1 bottom-1 rounded-r bg-emerald-500/85"
-                    style={{
-                      left: "50%",
-                      width: `${(pctWidth / 2).toFixed(1)}%`,
-                    }}
-                  />
-                )}
+                </svg>
               </div>
-              <span
-                className={`text-right font-mono text-[11px] font-semibold tabular-nums ${
-                  neg ? "text-rose-700" : val > 0 ? "text-emerald-700" : "text-slate-500"
+            );
+          })}
+        </div>
+      ) : (
+        /* Desktop single unified stepped bridge SVG with connectors */
+        <div className="w-full overflow-hidden">
+          {steps.map((s, idx) => {
+            const left = Math.min(xOf(s.start), xOf(s.end));
+            const right = Math.max(xOf(s.start), xOf(s.end));
+            const barW = Math.max(2, right - left);
+            const nextStep = steps[idx + 1] ?? null;
+            const crossesNeg = Math.min(s.start, s.end) < 0;
+            const fill = s.isAnchor
+              ? s.neg
+                ? `url(#${patternId})`
+                : "#141413"
+              : s.neg
+                ? crossesNeg
+                  ? `url(#${patternId})`
+                  : "#B42318"
+                : "#1F6E43";
+            const stroke = s.neg && (s.isAnchor || crossesNeg) ? "#B42318" : "none";
+            return (
+              <div
+                key={s.key}
+                className={`grid items-center gap-2 ${
+                  s.isAnchor ? "bg-[#F8F7F3] border-y border-[#E2E0D8]" : ""
                 }`}
+                style={{
+                  gridTemplateColumns: `${labelW}px ${trackW}px ${valueW}px`,
+                  height: `${rowH + gapY}px`,
+                }}
               >
-                {formatRub(comp.delta_rub, { showSign: true })}
-              </span>
+                <span
+                  className={`text-[12px] leading-tight pl-1 ${
+                    s.isAnchor ? "font-semibold text-[#141413]" : "text-[#52504A]"
+                  }`}
+                >
+                  {s.label}
+                </span>
+
+                <svg width={trackW} height={rowH + gapY} viewBox={`0 0 ${trackW} ${rowH + gapY}`} className="block">
+                  {/* Subtle hatched background for < 0 zone */}
+                  {dMin < 0 && (
+                    <rect
+                      x={0}
+                      y={0}
+                      width={Math.max(0, zeroX)}
+                      height={rowH + gapY}
+                      fill="#F9EAE8"
+                      opacity="0.4"
+                    />
+                  )}
+                  <line x1={zeroX} y1={0} x2={zeroX} y2={rowH + gapY} stroke="#C9C6BC" strokeWidth="1" />
+                  {/* Vertical dashed connector down to next step */}
+                  {nextStep && !nextStep.isAnchor && (
+                    <line
+                      x1={xOf(s.end)}
+                      y1={rowH / 2}
+                      x2={xOf(s.end)}
+                      y2={rowH + gapY}
+                      stroke="#78756D"
+                      strokeWidth="1"
+                      strokeDasharray="2 2"
+                    />
+                  )}
+                  {/* Connector coming from previous step */}
+                  {idx > 0 && !s.isAnchor && (
+                    <line
+                      x1={xOf(s.start)}
+                      y1={0}
+                      x2={xOf(s.start)}
+                      y2={rowH / 2}
+                      stroke="#78756D"
+                      strokeWidth="1"
+                      strokeDasharray="2 2"
+                    />
+                  )}
+                  <rect
+                    x={left}
+                    y={6}
+                    width={barW}
+                    height={rowH - 8}
+                    fill={fill}
+                    stroke={stroke}
+                    strokeWidth={stroke !== "none" ? 1 : 0}
+                  />
+                </svg>
+
+                <span
+                  className={`pr-1 text-right text-[12px] font-semibold tabular-nums whitespace-nowrap ${
+                    s.isAnchor
+                      ? s.neg
+                        ? "text-[#B42318]"
+                        : "text-[#141413]"
+                      : s.neg
+                        ? "text-[#B42318]"
+                        : "text-[#1F6E43]"
+                  }`}
+                >
+                  {formatRub(s.deltaRaw, { showSign: !s.isAnchor })}
+                </span>
+              </div>
+            );
+          })}
+          {/* X-axis zero / min / max ticks */}
+          <div
+            className="grid items-center gap-2 pt-1 text-[10px] text-[#78756D] tabular-nums"
+            style={{ gridTemplateColumns: `${labelW}px ${trackW}px ${valueW}px` }}
+          >
+            <span />
+            <div className="flex items-center justify-between">
+              <span>{formatRubAxis(dMin)}</span>
+              {dMin < 0 && dMax > 0 && <span>0</span>}
+              <span>{formatRubAxis(dMax)}</span>
             </div>
-          );
-        })}
-      </div>
+            <span />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 /**
  * 3-Factor Shapley Revenue Decomposition (Orders × AOV × Buyout Rate).
+ * Thin bilateral rules centered at 0: left #B42318, right #1F6E43.
  */
 export function ShapleyChart({ shapley }: { shapley: ShapleyPayload }) {
   const factors = [
@@ -687,51 +928,54 @@ export function ShapleyChart({ shapley }: { shapley: ShapleyPayload }) {
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500">
-        <span>R = Заказы × AOV × Выкуп (6 перестановок)</span>
-        <span className="font-mono tabular-nums text-slate-700">
+      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-[#78756D]">
+        <span className="font-mono">R = Orders × AOV × Buyout (6 перестановок)</span>
+        <span className="font-semibold tabular-nums text-[#141413]">
           Δ R: {formatRub(shapley.delta_model_rub, { showSign: true })}
         </span>
       </div>
 
-      <div className="space-y-2">
+      <div className="divide-y divide-[#E2E0D8] border-y border-[#E2E0D8]">
         {factors.map((f) => {
           const val = toSvgNumber(f.delta);
           const neg = isNegativeDecimal(f.delta);
           const isDom = shapley.dominant_driver === f.key;
-          const pct = Math.min(100, Math.max(2, (Math.abs(val) / maxAbs) * 100));
+          const halfPct = Math.min(50, Math.max(1.5, (Math.abs(val) / maxAbs) * 50));
           return (
-            <div
-              key={f.key}
-              className={`rounded-lg border p-2 ${
-                isDom ? "border-indigo-200 bg-indigo-50/40" : "border-slate-200/80 bg-white"
-              }`}
-            >
-              <div className="mb-1 flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="font-medium text-slate-800 truncate">{f.label}</span>
+            <div key={f.key} className="py-2 space-y-1">
+              <div className="flex items-baseline justify-between gap-2 text-[12px]">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                  <span className={isDom ? "font-semibold text-[#141413]" : "text-[#52504A]"}>
+                    {f.label}
+                  </span>
                   {isDom && (
-                    <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800">
-                      главный драйвер
+                    <span className="ml-badge ml-badge-accent !py-0 font-mono">
+                      dominant
                     </span>
                   )}
+                  <span className="text-[11px] text-[#78756D] tabular-nums">{f.meta}</span>
                 </div>
                 <span
-                  className={`font-mono text-xs font-semibold tabular-nums ${
-                    neg ? "text-rose-700" : val > 0 ? "text-emerald-700" : "text-slate-500"
+                  className={`font-semibold tabular-nums whitespace-nowrap ${
+                    neg ? "text-[#B42318]" : val > 0 ? "text-[#1F6E43]" : "text-[#78756D]"
                   }`}
                 >
                   {formatRub(f.delta, { showSign: true })}
                 </span>
               </div>
-              <div className="flex items-center gap-2">
-                <div className="relative h-2 flex-1 rounded-full bg-slate-100 overflow-hidden">
+              <div className="relative h-2.5 w-full bg-[#ECEAE3]">
+                <div className="absolute left-1/2 top-0 bottom-0 w-px bg-[#C9C6BC]" />
+                {neg ? (
                   <div
-                    className={`h-full rounded-full ${neg ? "bg-rose-500" : "bg-emerald-500"}`}
-                    style={{ width: `${pct.toFixed(1)}%` }}
+                    className="absolute top-[2px] bottom-[2px] bg-[#B42318]"
+                    style={{ right: "50%", width: `${halfPct.toFixed(1)}%` }}
                   />
-                </div>
-                <span className="text-[10px] text-slate-500 tabular-nums shrink-0">{f.meta}</span>
+                ) : (
+                  <div
+                    className="absolute top-[2px] bottom-[2px] bg-[#1F6E43]"
+                    style={{ left: "50%", width: `${halfPct.toFixed(1)}%` }}
+                  />
+                )}
               </div>
             </div>
           );

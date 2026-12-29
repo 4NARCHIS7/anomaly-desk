@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ApiError,
   createTelegramLink,
@@ -14,9 +14,14 @@ import type {
 } from "../../api/types";
 import { generateIdempotencyKey } from "../../lib/format";
 import { useSandbox } from "../../lib/sandbox";
-import { IconExternalLink, IconSend, IconShieldCheck } from "../ui/Icons";
-import { InlineAlert, SkeletonBlock } from "../ui/Primitives";
+import { SkeletonBlock } from "../ui/Primitives";
 
+/**
+ * Authentic Telegram Night HITL Preview:
+ * - Canvas #0E1621, header #17212B with circular AD avatar on #2B5278 and "бот" subtitle (#7F91A4).
+ * - Incoming bot bubble #182533 with sharp top-left corner (rounded-xl rounded-tl-[4px]) and quiet HH:MM.
+ * - Inline keyboard directly underneath (gap 4px), uniform #243447 buttons (hover #2D425A, #E8EEF4 text).
+ */
 export function TelegramPreviewCard({
   anomalyId,
   version,
@@ -40,6 +45,11 @@ export function TelegramPreviewCard({
   const [reason, setReason] = useState("");
   const [deepLinkUrl, setDeepLinkUrl] = useState<string | null>(null);
   const [linking, setLinking] = useState(false);
+
+  const msgTime = useMemo(() => {
+    const dt = new Date();
+    return `${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
+  }, [anomalyId, version]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -91,8 +101,8 @@ export function TelegramPreviewCard({
       setReason("");
       setFeedbackMsg(
         res.cloned_from_base_id
-          ? `Применено в CoW-клоне песочницы (v${res.anomaly.version}), Outbox-задач: ${res.outbox_job_ids.length}.`
-          : `Статус обновлён (v${res.anomaly.version}), Outbox-задач: ${res.outbox_job_ids.length}.`,
+          ? `CoW-клон обновлён (v${res.anomaly.version}) · Outbox: ${res.outbox_job_ids.length}`
+          : `Статус обновлён (v${res.anomaly.version}) · Outbox: ${res.outbox_job_ids.length}`,
       );
       onActionSuccess(res);
     } catch (err) {
@@ -101,7 +111,7 @@ export function TelegramPreviewCard({
         onConflictRefresh();
       } else if (err instanceof ApiError && err.isSandboxExpired) {
         void clearSandbox({ remote: false });
-        setErrorMsg("Сессия песочницы истекла — нажмите кнопку ещё раз для создания новой.");
+        setErrorMsg("Сессия песочницы истекла — нажмите кнопку ещё раз.");
       } else {
         setErrorMsg(err instanceof Error ? err.message : "Ошибка выполнения HITL-действия");
       }
@@ -125,26 +135,27 @@ export function TelegramPreviewCard({
     }
   };
 
+  // Deduplicate "0 write-токенов" notice if already present inside card_text_ru
+  const showFooterNotice =
+    preview?.blast_radius_notice_ru &&
+    !preview.card_text_ru.toLowerCase().includes("write-токен");
+
   return (
-    <div className="rounded-xl border border-slate-800/15 bg-[#0F172A] text-slate-100 shadow-sm overflow-hidden">
-      {/* Telegram Bot Header */}
-      <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-[#172133] px-3.5 py-2.5">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sky-500/20 text-sky-300">
-            <IconSend size={14} />
+    <div className="overflow-hidden rounded-xl bg-[#0E1621] text-[#E8EEF4]">
+      {/* Authentic Telegram Night Header */}
+      <div className="flex items-center justify-between gap-2 bg-[#17212B] px-3.5 py-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span
+            aria-hidden="true"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#2B5278] text-[12px] font-bold text-[#E8EEF4] select-none"
+          >
+            AD
           </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-semibold text-white truncate">
-                {tgStatus?.bot_username ? `@${tgStatus.bot_username}` : "AnomalyDesk HITL Bot"}
-              </span>
-              <span className="rounded bg-sky-500/20 px-1.5 py-0.2 text-[10px] font-medium text-sky-200">
-                {tgStatus?.mode === "live_bot" ? "Live Bot + Preview" : "In-App Preview"}
-              </span>
+          <div className="min-w-0 leading-tight">
+            <div className="text-[13px] font-semibold text-[#E8EEF4] truncate">
+              {tgStatus?.bot_username ? tgStatus.bot_username : "AnomalyDesk Bot"}
             </div>
-            <div className="text-[10px] text-slate-400">
-              Реальная ACID state machine PG 16 · Optimistic Lock · Outbox + SSE
-            </div>
+            <div className="text-[11px] text-[#7F91A4]">бот</div>
           </div>
         </div>
         {tgStatus?.mode === "live_bot" && (
@@ -152,98 +163,98 @@ export function TelegramPreviewCard({
             type="button"
             disabled={linking}
             onClick={handleCreateDeepLink}
-            className="shrink-0 rounded-md border border-sky-400/30 bg-sky-500/15 px-2 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/25 disabled:opacity-50"
+            className="ml-tg-btn !py-1 !px-2.5 !text-[11px] shrink-0"
           >
-            {linking ? "Создаю..." : tgStatus.is_linked ? "Чат привязан" : "Открыть в TG"}
+            {linking ? "…" : tgStatus.is_linked ? "Чат привязан" : "Открыть в TG ↗"}
           </button>
         )}
       </div>
 
-      <div className="p-3.5 space-y-3">
+      {/* Chat Canvas */}
+      <div className="px-3 py-3 space-y-2">
         {loading && !preview ? (
-          <div className="space-y-2">
-            <SkeletonBlock className="h-4 w-2/3 bg-slate-700" />
-            <SkeletonBlock className="h-16 w-full bg-slate-800" />
+          <div className="max-w-[92%] space-y-2 rounded-xl rounded-tl-[4px] bg-[#182533] p-3">
+            <SkeletonBlock className="h-3.5 w-2/3 !bg-[#243447]" />
+            <SkeletonBlock className="h-14 w-full !bg-[#243447]" />
           </div>
         ) : preview ? (
-          <>
-            {/* Message Bubble */}
-            <div className="rounded-lg border border-white/10 bg-[#1B263B] p-3 text-xs leading-5 text-slate-100 whitespace-pre-line font-sans">
-              {preview.card_text_ru}
+          <div className="max-w-[96%] sm:max-w-[90%]">
+            {/* Incoming Bot Message Bubble */}
+            <div className="rounded-xl rounded-tl-[4px] bg-[#182533] px-3.5 py-2.5 text-[12.5px] leading-[1.45] text-[#E8EEF4]">
+              <div className="whitespace-pre-line">{preview.card_text_ru}</div>
+              <div className="mt-1.5 flex items-center justify-end gap-2 text-[11px] text-[#6C7883] tabular-nums">
+                {showFooterNotice && (
+                  <span className="mr-auto text-[10.5px] text-[#7F91A4] leading-tight">
+                    {preview.blast_radius_notice_ru}
+                  </span>
+                )}
+                <span className="shrink-0">{msgTime}</span>
+              </div>
             </div>
 
-            {/* Zero write-tokens safety notice */}
-            <div className="flex items-start gap-2 rounded-lg border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-2 text-[11px] text-emerald-200">
-              <IconShieldCheck size={15} className="mt-0.5 shrink-0 text-emerald-300" />
-              <span>{preview.blast_radius_notice_ru}</span>
-            </div>
-
-            {/* Optional audit reason */}
-            <div>
-              <label className="block text-[10px] font-medium text-slate-400 mb-1" htmlFor="hitl-reason-input">
-                Комментарий для журнала аудита (опционально)
-              </label>
-              <input
-                id="hitl-reason-input"
-                type="text"
-                maxLength={240}
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder="Например: Проверил габариты на складе, отправляем претензию"
-                className="w-full rounded-lg border border-white/15 bg-slate-900/70 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
-              />
-            </div>
-
-            {/* Real Inline Keyboard Buttons */}
+            {/* Authentic Inline Keyboard (4px gap below bubble) */}
             {preview.buttons.length > 0 ? (
-              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              <div className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2">
                 {preview.buttons.map((btn) => {
                   const isBusy = busyBtn === btn.callback_data;
-                  const isApprove = btn.target_status === "approved" || btn.target_status === "resolved";
                   return (
                     <button
                       key={btn.callback_data}
                       type="button"
                       disabled={btn.disabled || busyBtn !== null}
                       onClick={() => void handleClickButton(btn)}
-                      className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-                        isApprove
-                          ? "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
-                          : "border border-white/15 bg-white/10 text-slate-100 hover:bg-white/20"
-                      }`}
+                      className="ml-tg-btn min-h-[40px] sm:min-h-[36px]"
                     >
-                      {isBusy ? "Выполняется ACID-переход..." : btn.label_ru}
+                      <span>{isBusy ? "Выполняется…" : btn.label_ru}</span>
                     </button>
                   );
                 })}
+                {deepLinkUrl && deepLinkUrl.startsWith("https://t.me/") && (
+                  <a
+                    href={deepLinkUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ml-tg-btn sm:col-span-2 min-h-[36px]"
+                  >
+                    <span>Открыть в Telegram</span>
+                    <span aria-hidden="true" className="text-[#7F91A4]">↗</span>
+                  </a>
+                )}
               </div>
             ) : (
-              <div className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-center text-xs text-slate-300">
-                Терминальный статус ({preview.status}) — дальнейшие переходы закрыты state machine.
+              <div className="mt-1 rounded-[8px] bg-[#182533] px-3 py-2 text-center text-[11px] text-[#7F91A4]">
+                Статус: <span className="font-mono">{preview.status}</span> — переходы закрыты
               </div>
             )}
-
-            {/* Optional Deep-Link URL */}
-            {deepLinkUrl && deepLinkUrl.startsWith("https://t.me/") && (
-              <a
-                href={deepLinkUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-center gap-1.5 rounded-lg border border-sky-400/35 bg-sky-500/20 px-3 py-2 text-xs font-semibold text-sky-100 hover:bg-sky-500/30"
-              >
-                <span>Перейти в личный чат Telegram</span>
-                <IconExternalLink size={13} />
-              </a>
-            )}
-          </>
+          </div>
         ) : null}
 
         {feedbackMsg && (
-          <div className="rounded-lg border border-emerald-400/30 bg-emerald-500/15 px-3 py-2 text-[11px] text-emerald-100">
+          <div className="rounded-[8px] bg-[#1C2D3D] px-3 py-1.5 text-[11px] text-[#C8DCEB]">
             {feedbackMsg}
           </div>
         )}
-        {errorMsg && <InlineAlert tone="crimson">{errorMsg}</InlineAlert>}
+        {errorMsg && (
+          <div className="rounded-[8px] bg-[#3A1E24] px-3 py-1.5 text-[11px] text-[#F5C2C7]">
+            {errorMsg}
+          </div>
+        )}
+      </div>
+
+      {/* Slim Telegram-style Audit Comment Composer */}
+      <div className="bg-[#17212B] px-3 py-2">
+        <label htmlFor="hitl-reason-input" className="sr-only">
+          Комментарий для журнала аудита (опционально)
+        </label>
+        <input
+          id="hitl-reason-input"
+          type="text"
+          maxLength={240}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="Комментарий к решению для аудита (необязательно)…"
+          className="w-full rounded-lg bg-[#0E1621] px-3 py-2 text-[12px] text-[#E8EEF4] placeholder:text-[#6C7883] focus:outline-none focus:ring-1 focus:ring-[#2B5278]"
+        />
       </div>
     </div>
   );
