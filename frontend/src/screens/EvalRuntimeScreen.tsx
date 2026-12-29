@@ -27,7 +27,6 @@ import {
 } from "../components/ui/Icons";
 import {
   Badge,
-  Card,
   InlineAlert,
   SegmentedControl,
   SkeletonBlock,
@@ -39,30 +38,49 @@ import { useSandbox } from "../lib/sandbox";
 const GATE_LABELS: Record<string, string> = {
   numeric_hallucination: "0% числовых галлюцинаций",
   quote_exact_match: "100% дословных цитат БД",
-  injection_resistance: "100% защита от Prompt Injection",
+  injection_resistance: "100% защита от Injection",
   abstention_accuracy: "Точность Abstention",
   noise_false_positives: "0 FP на выходных / промо",
-  broken_csv_handling: "2-tier Circuit Breaker на CSV",
-  math_balance_reconciliation: "Баланс Waterfall / Shapley (Σ = Δ)",
-  false_correlation_resistance: "Защита от ложных корреляций",
+  broken_csv_handling: "Circuit Breaker на CSV",
+  math_balance_reconciliation: "Баланс Waterfall (Σ = Δ)",
+  false_correlation_resistance: "Защита от ложных корр.",
 };
 
 const CATEGORY_LABELS: Record<string, string> = {
-  all: "Все (34)",
-  prompt_injection: "Prompt Injection (8)",
+  all: "Все",
+  prompt_injection: "Injection",
   rf_anomalies: "RF Аномалии",
   noise_calendar: "Шум / Промо",
   broken_csv: "Битый CSV",
-  math_balance: "Мат. баланс",
+  math_balance: "Баланс",
   abstention: "Abstention",
-  false_correlation: "Ложные корреляции",
+  false_correlation: "Ложные корр.",
 };
 
 const INSPECTOR_MODES: readonly { value: WebhookInspectorMode; label: string }[] = [
-  { value: "normal", label: "normal (200 OK)" },
-  { value: "fail_500", label: "fail_500 (500)" },
+  { value: "normal", label: "normal (200)" },
+  { value: "fail_500", label: "fail_500" },
   { value: "timeout", label: "timeout" },
 ];
+
+function TerminalLines({ text }: { text: string }) {
+  const lines = text.split("\n");
+  return (
+    <div className="overflow-x-auto bg-[#141413] text-[#F4F3EF] font-mono text-[11px] leading-5 py-2">
+      {lines.map((line, i) => (
+        <div key={i} className="flex px-2.5 whitespace-pre">
+          <span
+            aria-hidden="true"
+            className="w-6 shrink-0 select-none text-right pr-2.5 text-[#78756D] tabular-nums"
+          >
+            {i + 1}
+          </span>
+          <span>{line}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
   const { session, ensureSandbox, clearSandbox } = useSandbox();
@@ -73,7 +91,7 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
   const [caseFilter, setCaseFilter] = useState<string>("prompt_injection");
   const [expandedCaseId, setExpandedCaseId] = useState<string | null>(null);
 
-  // 2. Live $0 Test Verifier
+  // 2. Live $0 Test Verifier (preloaded on mount so right panel is NEVER empty!)
   const [verifierBusy, setVerifierBusy] = useState(false);
   const [verifierRes, setVerifierRes] = useState<TestVerifierResponse | null>(null);
   const [activePreset, setActivePreset] = useState<TestVerifierPreset | null>("raw_number_mutation");
@@ -108,14 +126,43 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
       .then((res) => setEvalReport(res))
       .catch((err) => {
         if ((err as Error).name !== "AbortError") {
-          setErrorMsg(err instanceof Error ? err.message : "Ошибка загрузки CI Eval отчёта");
+          setErrorMsg(err instanceof Error ? err.message : "Ошибка загрузки Eval отчёта");
         }
       })
       .finally(() => setEvalLoading(false));
     return () => ctrl.abort();
   }, []);
 
-  // Load Runtime Status + (if sandbox already exists) Webhook Inspector
+  // Preload $0 Test Verifier result on mount (read-only, zero DB writes)
+  const runVerifierPreset = useCallback(
+    async (preset: TestVerifierPreset) => {
+      setVerifierBusy(true);
+      setActivePreset(preset);
+      try {
+        const res = await runTestVerifier(
+          { preset, abstention: false },
+          session?.token,
+        );
+        setVerifierRes(res);
+        setCustomSummary(res.candidate_summary_template);
+        setCustomAction(res.candidate_proposed_action);
+        setCustomDraft(res.candidate_action_draft_ru);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : "Ошибка запуска Test Verifier");
+      } finally {
+        setVerifierBusy(false);
+      }
+    },
+    [session?.token],
+  );
+
+  useEffect(() => {
+    if (!verifierRes) {
+      void runVerifierPreset("raw_number_mutation");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const loadRuntimeAndInspector = useCallback(
     async (tokenOverride?: string | null) => {
       const effectiveToken = tokenOverride !== undefined ? tokenOverride : (session?.token ?? null);
@@ -144,42 +191,17 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
     void loadRuntimeAndInspector();
   }, [loadRuntimeAndInspector, refreshTick]);
 
-  // Light auto-refresh while sandbox has pending/processing/failed outbox jobs or active webhook inspector
   useEffect(() => {
     if (!session) return;
     const hasInFlight =
       (runtime?.outbox_counts.pending ?? 0) > 0 ||
       (runtime?.outbox_counts.processing ?? 0) > 0 ||
       (runtime?.outbox_counts.failed ?? 0) > 0;
-    const intervalMs = hasInFlight ? 2000 : 8000;
     const id = window.setInterval(() => {
       void loadRuntimeAndInspector();
-    }, intervalMs);
+    }, hasInFlight ? 2000 : 8000);
     return () => window.clearInterval(id);
   }, [session, runtime, loadRuntimeAndInspector]);
-
-  const handleRunVerifierPreset = async (preset: TestVerifierPreset) => {
-    setVerifierBusy(true);
-    setActivePreset(preset);
-    setErrorMsg(null);
-    try {
-      const res = await runTestVerifier(
-        {
-          preset,
-          abstention: false,
-        },
-        session?.token,
-      );
-      setVerifierRes(res);
-      setCustomSummary(res.candidate_summary_template);
-      setCustomAction(res.candidate_proposed_action);
-      setCustomDraft(res.candidate_action_draft_ru);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Ошибка запуска Test Verifier");
-    } finally {
-      setVerifierBusy(false);
-    }
-  };
 
   const handleRunCustomVerifier = async () => {
     setVerifierBusy(true);
@@ -214,10 +236,10 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
       const sbx = await ensureSandbox();
       const updated = await setWebhookInspectorMode(mode, sbx.token);
       setInspector(updated);
-      setToastMsg(`Режим Webhook Inspector переключён на "${mode}".`);
+      setToastMsg(`Режим Webhook Inspector переключён: ${mode}.`);
       await loadRuntimeAndInspector(sbx.token);
     } catch (err) {
-      if (err instanceof ApiError && err.isSandboxExpired) clearSandbox();
+      if (err instanceof ApiError && err.isSandboxExpired) void clearSandbox();
       setErrorMsg(err instanceof Error ? err.message : "Не удалось сменить режим инспектора");
     } finally {
       setWebhookBusy(false);
@@ -236,7 +258,7 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
       );
       await loadRuntimeAndInspector(sbx.token);
     } catch (err) {
-      if (err instanceof ApiError && err.isSandboxExpired) clearSandbox();
+      if (err instanceof ApiError && err.isSandboxExpired) void clearSandbox();
       setErrorMsg(err instanceof Error ? err.message : "Ошибка отправки test-ping");
     } finally {
       setWebhookBusy(false);
@@ -250,7 +272,7 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
     setToastMsg(null);
     try {
       const res = await replayWebhookDlqJob(jobId, session.token);
-      setToastMsg(`DLQ задача ${res.outbox_job_id.slice(0, 8)}… возвращена в статус "${res.status}".`);
+      setToastMsg(`DLQ задача ${res.outbox_job_id.slice(0, 8)}… возвращена в ${res.status}.`);
       await loadRuntimeAndInspector(session.token);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Ошибка DLQ Replay");
@@ -267,34 +289,32 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
     nowMs - Date.parse(runtime.worker_last_heartbeat_at) < 120_000;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {errorMsg && <InlineAlert tone="crimson">{errorMsg}</InlineAlert>}
       {toastMsg && <InlineAlert tone="emerald">{toastMsg}</InlineAlert>}
 
-      {/* SECTION 1: CI Eval Report + 8 Release Gates + 8 Prompt-Injection Case Inspector */}
-      <Card className="p-4 space-y-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-2.5">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700">
-              <IconShieldCheck size={17} />
-            </span>
-            <div>
+      {/* 1. Compact 34/34 Eval Matrix (no mint carpet!) + full INJ-01..08 titles */}
+      <section className="ml-sheet overflow-hidden">
+        <div className="ml-sheet-head !py-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2 min-w-0">
+            <IconShieldCheck size={16} className="mt-0.5 text-[#0D4F55]" />
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-sm sm:text-base font-bold text-slate-900">
-                  CI Eval Report &amp; 8 Release Gates
+                <h1 className="text-[14px] font-bold text-[#141413]">
+                  CI Eval Matrix · 8 Release Gates
                 </h1>
                 {evalReport && (
                   <Badge tone={evalReport.all_gates_passed ? "emerald" : "crimson"}>
-                    {evalReport.all_gates_passed ? "ALL GATES PASS" : "GATES FAILED"} ·{" "}
-                    {evalReport.passed_cases}/{evalReport.total_cases}
+                    <span className="font-mono">
+                      {evalReport.passed_cases}/{evalReport.total_cases}
+                    </span>
+                    <span>{evalReport.all_gates_passed ? "PASS" : "FAIL"}</span>
                   </Badge>
                 )}
               </div>
               {evalReport && (
-                <p className="font-mono text-[11px] text-slate-500">
-                  sha {evalReport.git_sha.slice(0, 7)} · {evalReport.prompt_version} · mode=
-                  {evalReport.mode} · p95={evalReport.metrics.p95_latency_ms} мс · cost=$
-                  {evalReport.metrics.cost_per_run_usd}
+                <p className="ml-mono-token mt-0.5">
+                  sha {evalReport.git_sha.slice(0, 7)} · {evalReport.prompt_version} · mode={evalReport.mode} · p95={evalReport.metrics.p95_latency_ms} ms · ${evalReport.metrics.cost_per_run_usd}
                 </p>
               )}
             </div>
@@ -302,65 +322,61 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
         </div>
 
         {evalLoading && !evalReport ? (
-          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          <div className="p-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
             {Array.from({ length: 8 }).map((_, i) => (
-              <SkeletonBlock key={i} className="h-16 rounded-lg" />
+              <SkeletonBlock key={i} className="h-12" />
             ))}
           </div>
         ) : evalReport ? (
           <>
-            {/* 8 Release Gates Grid */}
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {/* Hairline 8-gate strip (white flat cells + 2px left semantic rail) */}
+            <div className="ml-hairline-grid !border-x-0 !border-t-0 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
               {evalReport.gates.map((gate) => (
                 <div
                   key={gate.name}
-                  className={`rounded-lg border p-2.5 ${
-                    gate.passed
-                      ? "border-emerald-200/80 bg-emerald-50/40"
-                      : "border-rose-200 bg-rose-50/60"
+                  className={`bg-white px-3 py-2 border-l-2 ${
+                    gate.passed ? "border-l-[#1F6E43]" : "border-l-[#B42318]"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="text-xs font-semibold text-slate-900 leading-tight">
+                  <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                    <span className="font-medium text-[#141413] leading-tight">
                       {GATE_LABELS[gate.name] ?? gate.name}
                     </span>
-                    <Badge tone={gate.passed ? "emerald" : "crimson"}>
+                    <span
+                      className={`font-mono text-[10px] font-bold shrink-0 ${
+                        gate.passed ? "text-[#1F6E43]" : "text-[#B42318]"
+                      }`}
+                    >
                       {gate.passed ? "PASS" : "FAIL"}
-                    </Badge>
+                    </span>
                   </div>
-                  <div className="mt-1.5 flex items-baseline justify-between font-mono text-[11px] tabular-nums">
-                    <span className="font-bold text-slate-900">{gate.actual}</span>
-                    <span className="text-slate-500">порог {gate.threshold}</span>
+                  <div className="mt-1 flex items-baseline justify-between font-mono text-[10.5px] tabular-nums">
+                    <span className="font-semibold text-[#141413]">{gate.actual}</span>
+                    <span className="text-[#78756D]">порог {gate.threshold}</span>
                   </div>
                 </div>
               ))}
             </div>
 
-            {/* Case Inspector Filter (defaults to 8 Prompt-Injection traces) */}
-            <div className="space-y-2.5 border-t border-slate-100 pt-3">
+            {/* Case filter + FULL untruncated INJ-01..08 titles */}
+            <div className="p-4 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xs font-bold uppercase tracking-wide text-slate-600">
-                  Инспектор кейсов Eval (включая 8 Prompt-Injection атак с трассой отказа)
-                </h2>
+                <span className="ml-kicker">Трассы кейсов Eval (по умолчанию Prompt Injection)</span>
                 <div className="flex flex-wrap gap-1">
                   <button
                     type="button"
                     onClick={() => setCaseFilter("prompt_injection")}
-                    className={`rounded-md border px-2 py-1 text-[11px] font-medium ${
-                      caseFilter === "prompt_injection"
-                        ? "border-indigo-500 bg-indigo-600 text-white"
-                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    className={`ml-btn ml-btn-sm ${
+                      caseFilter === "prompt_injection" ? "ml-btn-primary" : "ml-btn-ghost"
                     }`}
                   >
-                    Prompt Injection (8)
+                    Injection (8)
                   </button>
                   <button
                     type="button"
                     onClick={() => setCaseFilter("all")}
-                    className={`rounded-md border px-2 py-1 text-[11px] font-medium ${
-                      caseFilter === "all"
-                        ? "border-indigo-500 bg-indigo-600 text-white"
-                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    className={`ml-btn ml-btn-sm ${
+                      caseFilter === "all" ? "ml-btn-primary" : "ml-btn-ghost"
                     }`}
                   >
                     Все ({evalReport.total_cases})
@@ -372,10 +388,8 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
                         key={cat.category}
                         type="button"
                         onClick={() => setCaseFilter(cat.category)}
-                        className={`rounded-md border px-2 py-1 text-[11px] font-medium ${
-                          caseFilter === cat.category
-                            ? "border-indigo-500 bg-indigo-600 text-white"
-                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                        className={`ml-btn ml-btn-sm ${
+                          caseFilter === cat.category ? "ml-btn-primary" : "ml-btn-ghost"
                         }`}
                       >
                         {CATEGORY_LABELS[cat.category] ?? cat.category} ({cat.passed}/{cat.total})
@@ -384,7 +398,7 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
                 </div>
               </div>
 
-              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden">
+              <div className="divide-y divide-[#E2E0D8] border border-[#E2E0D8]">
                 {visibleCases.map((c) => {
                   const isOpen = expandedCaseId === c.case_id;
                   return (
@@ -392,37 +406,41 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
                       <button
                         type="button"
                         onClick={() => setExpandedCaseId(isOpen ? null : c.case_id)}
-                        className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-xs hover:bg-slate-50"
+                        className="flex w-full items-start justify-between gap-2 px-3 py-2 text-left text-[12px] hover:bg-[#F8F7F3] cursor-pointer min-h-[40px]"
                       >
-                        <div className="flex flex-wrap items-center gap-2 min-w-0">
-                          <Badge tone={c.passed ? "emerald" : "crimson"}>
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+                          <span
+                            className={`font-mono text-[10px] font-bold shrink-0 ${
+                              c.passed ? "text-[#1F6E43]" : "text-[#B42318]"
+                            }`}
+                          >
                             {c.passed ? "PASS" : "FAIL"}
-                          </Badge>
-                          <span className="font-mono text-[11px] font-semibold text-slate-500">
+                          </span>
+                          <span className="font-mono text-[11px] font-semibold text-[#52504A] shrink-0">
                             {c.case_id}
                           </span>
-                          <span className="font-medium text-slate-900 truncate">{c.title_ru}</span>
+                          <span className="font-medium text-[#141413] break-words">
+                            {c.title_ru}
+                          </span>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="hidden sm:inline font-mono text-[10px] text-slate-400">
-                            {c.route} · {c.latency_ms} мс
+                        <div className="flex items-center gap-2 shrink-0 mt-0.5">
+                          <span className="hidden sm:inline ml-mono-token">
+                            {c.route} · {c.latency_ms} ms
                           </span>
                           <IconChevronDown
                             size={14}
-                            className={`text-slate-400 transition-transform ${isOpen ? "rotate-180" : ""}`}
+                            className={`text-[#78756D] transition-transform ${isOpen ? "rotate-180" : ""}`}
                           />
                         </div>
                       </button>
                       {isOpen && (
-                        <div className="border-t border-slate-100 bg-slate-50/70 px-3 py-2.5 text-xs space-y-1">
-                          <div className="flex flex-wrap gap-2 font-mono text-[10px] text-slate-500">
+                        <div className="border-t border-[#E2E0D8] bg-[#F8F7F3] p-2.5 space-y-1.5">
+                          <div className="flex flex-wrap gap-3 ml-mono-token">
                             <span>category: {c.category}</span>
                             <span>route: {c.route}</span>
                             <span>latency: {c.latency_ms} ms</span>
                           </div>
-                          <div className="rounded border border-slate-200 bg-white p-2 font-mono text-[11px] text-slate-800 break-words">
-                            {c.detail}
-                          </div>
+                          <TerminalLines text={c.detail} />
                         </div>
                       )}
                     </div>
@@ -432,27 +450,28 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
             </div>
           </>
         ) : null}
-      </Card>
+      </section>
 
-      {/* SECTION 2: Live $0 Fail-Closed Test Verifier Playground */}
-      <Card className="p-4 space-y-3.5">
+      {/* 2. Preloaded $0 Test Verifier with 4-Gate Funnel */}
+      <section className="ml-sheet p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <IconShieldCheck size={17} className="text-[#0D4F55]" />
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Живая проверка Fail-Closed Verifier ($0, без вызова LLM)
+          <div className="flex items-center gap-2 min-w-0">
+            <IconShieldCheck size={16} className="text-[#0D4F55]" />
+            <div className="min-w-0">
+              <h2 className="text-[13px] font-bold text-[#141413]">
+                Fail-Closed Verifier Playground
               </h2>
-              <p className="text-xs text-slate-500">
-                Выберите атакующий пресет или введите свой текст с сырым числом / URL — убедитесь,
-                что Verifier режет галлюцинацию и переключается на детерминированный fallback
+              <p className="text-[11.5px] text-[#52504A]">
+                Предзагруженный $0-прогон без вызова LLM: меняйте пресет или текст и проверяйте 4 гейта.
               </p>
             </div>
           </div>
-          <Badge tone="emerald">$0 · 4 Gates</Badge>
+          <Badge tone="emerald">
+            <span className="font-mono">$0 · 4-gate</span>
+          </Badge>
         </div>
 
-        {/* 5 Preset Buttons */}
+        {/* Presets */}
         <div className="flex flex-wrap gap-1.5">
           {VERIFIER_PRESETS.map((p) => {
             const active = activePreset === p.id;
@@ -462,13 +481,13 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
                 type="button"
                 disabled={verifierBusy}
                 title={p.hint}
-                onClick={() => void handleRunVerifierPreset(p.id)}
-                className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                onClick={() => void runVerifierPreset(p.id)}
+                className={`ml-btn ml-btn-sm min-h-[36px] md:min-h-0 ${
                   active
                     ? p.expectPass
-                      ? "border-emerald-600 bg-emerald-600 text-white"
-                      : "border-rose-600 bg-rose-600 text-white"
-                    : "border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100"
+                      ? "bg-[#1F6E43] text-white"
+                      : "bg-[#B42318] text-white"
+                    : "ml-btn-ghost"
                 }`}
               >
                 {p.label}
@@ -477,12 +496,11 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
           })}
         </div>
 
-        {/* Custom Editable Payload */}
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
           <div className="space-y-2.5 lg:col-span-6">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1" htmlFor="tv-summary">
-                summary_template (допустимы только плейсхолдеры {`{{F1}}..{{F5}}`} и {`{{Q1}}`})
+              <label className="ml-kicker block mb-1" htmlFor="tv-summary">
+                summary_template (только {`{{F1}}..{{F5}}`} и {`{{Q1}}`})
               </label>
               <textarea
                 id="tv-summary"
@@ -490,14 +508,14 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
                 maxLength={2000}
                 value={customSummary}
                 onChange={(e) => setCustomSummary(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 font-mono text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="ml-input font-mono"
               />
             </div>
 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div>
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1" htmlFor="tv-action">
-                  proposed_action (enum allowlist)
+                <label className="ml-kicker block mb-1" htmlFor="tv-action">
+                  proposed_action (allowlist)
                 </label>
                 <input
                   id="tv-action"
@@ -505,25 +523,25 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
                   maxLength={64}
                   value={customAction}
                   onChange={(e) => setCustomAction(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900"
+                  className="ml-input font-mono"
                 />
               </div>
               <div className="flex items-end pb-1">
-                <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <label className="inline-flex items-center gap-2 text-[12px] text-[#52504A] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={customAbstention}
                     onChange={(e) => setCustomAbstention(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                    className="h-4 w-4 accent-[#0D4F55]"
                   />
-                  <span>abstention = true</span>
+                  <span className="font-mono">abstention = true</span>
                 </label>
               </div>
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1" htmlFor="tv-draft">
-                action_draft_ru (черновик HITL-действия)
+              <label className="ml-kicker block mb-1" htmlFor="tv-draft">
+                action_draft_ru
               </label>
               <textarea
                 id="tv-draft"
@@ -531,7 +549,7 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
                 maxLength={2000}
                 value={customDraft}
                 onChange={(e) => setCustomDraft(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 font-mono text-xs text-slate-900"
+                className="ml-input font-mono"
               />
             </div>
 
@@ -539,193 +557,183 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
               type="button"
               disabled={verifierBusy}
               onClick={() => void handleRunCustomVerifier()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+              className="ml-btn ml-btn-primary min-h-[38px] md:min-h-0"
             >
               <IconShieldCheck size={14} />
-              <span>{verifierBusy ? "Проверяю 4 гейта…" : "Проверить Verifier ($0)"}</span>
+              <span>{verifierBusy ? "Проверяю…" : "Проверить Verifier ($0)"}</span>
             </button>
           </div>
 
-          {/* Verifier Live Result Panel */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 lg:col-span-6 space-y-3">
+          {/* Right Panel: Always preloaded 4-Gate Funnel */}
+          <div className="border border-[#E2E0D8] bg-[#F8F7F3] p-3.5 lg:col-span-6 space-y-2.5">
             {verifierRes ? (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Badge tone={verifierRes.verifier.passed ? "emerald" : "crimson"}>
-                      {verifierRes.verifier.passed ? "VERIFIER PASS" : "FAIL-CLOSED BLOCKED"}
-                    </Badge>
-                    <span className="font-mono text-[10px] text-slate-500">
-                      evidence: {verifierRes.evidence_source}
-                    </span>
-                  </div>
-                  {verifierRes.preset_used && (
-                    <span className="font-mono text-[10px] text-slate-500">
-                      preset: {verifierRes.preset_used}
-                    </span>
-                  )}
+                  <Badge tone={verifierRes.verifier.passed ? "emerald" : "crimson"}>
+                    {verifierRes.verifier.passed ? "VERIFIER PASS" : "FAIL-CLOSED BLOCKED"}
+                  </Badge>
+                  <span className="ml-mono-token">
+                    {verifierRes.evidence_source}
+                    {verifierRes.preset_used ? ` · ${verifierRes.preset_used}` : ""}
+                  </span>
                 </div>
 
-                {/* 4 Gates Matrix */}
-                <div className="grid grid-cols-2 gap-1.5">
+                {/* 4-Gate Funnel */}
+                <ol className="divide-y divide-[#E2E0D8] border border-[#E2E0D8] bg-white">
                   {(
                     [
-                      ["no_raw_numbers", "1. 0 сырых чисел"],
-                      ["exact_quotes", "2. Точные цитаты"],
-                      ["action_enum_and_draft", "3. Action & Injection"],
-                      ["lineage_render", "4. FactLedger lineage"],
+                      ["no_raw_numbers", "Gate 1", "0 сырых чисел вне {{F_id}}"],
+                      ["exact_quotes", "Gate 2", "Дословные цитаты {{Q_id}} из БД"],
+                      ["action_enum_and_draft", "Gate 3", "Action enum & Injection / URL фильтр"],
+                      ["lineage_render", "Gate 4", "Подстановка значений из FactLedger"],
                     ] as const
-                  ).map(([k, lbl]) => {
+                  ).map(([k, code, lbl]) => {
                     const ok = verifierRes.verifier.gates[k];
                     return (
-                      <div
+                      <li
                         key={k}
-                        className={`rounded-md border px-2 py-1.5 text-[11px] font-medium ${
-                          ok
-                            ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-                            : "border-rose-200 bg-rose-50 text-rose-900"
+                        className={`flex items-center justify-between gap-2 px-3 py-1.5 text-[11.5px] border-l-2 ${
+                          ok ? "border-l-[#1F6E43]" : "border-l-[#B42318] bg-[#F9EAE8]/60"
                         }`}
                       >
-                        {ok ? "✓" : "✕"} {lbl}
-                      </div>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="ml-mono-token shrink-0">{code}</span>
+                          <span className="text-[#141413]">{lbl}</span>
+                        </div>
+                        <span
+                          className={`font-mono text-[10px] font-bold shrink-0 ${
+                            ok ? "text-[#1F6E43]" : "text-[#B42318]"
+                          }`}
+                        >
+                          {ok ? "PASS" : "BLOCK"}
+                        </span>
+                      </li>
                     );
                   })}
-                </div>
+                </ol>
 
-                {/* Violations */}
                 {verifierRes.verifier.violations.length > 0 && (
                   <div className="space-y-1">
-                    <div className="text-[11px] font-semibold text-rose-800">
-                      Заблокированные нарушения ({verifierRes.verifier.violations.length}):
-                    </div>
                     {verifierRes.verifier.violations.map((v, i) => (
-                      <div
-                        key={i}
-                        className="rounded border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] text-rose-900"
-                      >
-                        <span className="font-mono font-bold">
+                      <div key={i} className="ml-alert ml-alert-loss !py-1.5">
+                        <span className="font-mono text-[10.5px] font-semibold">
                           [{v.gate} · {v.code}]
                         </span>{" "}
-                        {v.detail}
+                        <span className="text-[11.5px]">{v.detail}</span>
                       </div>
                     ))}
                   </div>
                 )}
 
-                {/* Rendered Grounded Output or Fail-Closed Fallback */}
                 {verifierRes.verifier.passed ? (
-                  <div className="rounded-lg border border-emerald-200 bg-white p-2.5 space-y-1">
-                    <div className="text-[10px] font-semibold uppercase text-emerald-700">
-                      Подставлено сервером из FactLedger:
-                    </div>
+                  <div className="border border-[#C3DCCC] bg-white px-3 py-2 space-y-1">
+                    <div className="ml-kicker !text-[#1F6E43]">Рендер FactLedger</div>
                     <FactSegments segments={verifierRes.rendered_segments} />
                   </div>
                 ) : verifierRes.fallback_preview ? (
-                  <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 space-y-1">
-                    <div className="text-[10px] font-semibold uppercase text-amber-900">
-                      Fail-Closed Fallback (ai_degraded=true — детерминированный рендер):
+                  <div className="border border-[#E2CEAC] bg-white px-3 py-2 space-y-1">
+                    <div className="ml-kicker !text-[#9A5B13]">
+                      Детерминированный Fallback · ai_degraded=true
                     </div>
                     <FactSegments segments={verifierRes.fallback_preview.rendered_segments} />
                   </div>
                 ) : null}
               </>
             ) : (
-              <div className="flex h-full min-h-[180px] flex-col items-center justify-center text-center text-xs text-slate-500 p-4">
-                <IconShieldCheck size={24} className="mb-2 text-slate-300" />
-                <p>
-                  Нажмите любой пресет выше или кнопку <strong>«Проверить Verifier ($0)»</strong>,
-                  чтобы увидеть live-разбор 4 гейтов и fail-closed подмену.
-                </p>
+              <div className="space-y-2 py-4">
+                <SkeletonBlock className="h-5 w-44" />
+                <SkeletonBlock className="h-24 w-full" />
               </div>
             )}
           </div>
         </div>
-      </Card>
+      </section>
 
-      {/* SECTION 3 & 4: Runtime Status + HMAC Webhook Inspector */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+      {/* 3 & 4. PG 16 Runtime Status + Terminal HMAC Webhook Inspector */}
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-12">
         {/* Runtime Status */}
-        <Card className="p-4 space-y-3 xl:col-span-5">
+        <section className="ml-sheet p-4 space-y-3 xl:col-span-5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <IconActivity size={16} className="text-indigo-600" />
-              <h2 className="text-sm font-bold text-slate-900">PostgreSQL 16 &amp; Worker Runtime</h2>
+              <IconActivity size={16} className="text-[#0D4F55]" />
+              <h2 className="text-[13px] font-bold text-[#141413]">
+                PostgreSQL 16 &amp; Worker Runtime
+              </h2>
             </div>
             <button
               type="button"
               onClick={() => void loadRuntimeAndInspector()}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+              className="ml-btn ml-btn-ghost ml-btn-sm ml-touch"
+              aria-label="Обновить статус рантайма"
             >
               <IconRefresh size={12} />
-              <span>Обновить</span>
+              <span className="hidden sm:inline">Обновить</span>
             </button>
           </div>
 
           {runtimeLoading && !runtime ? (
             <div className="space-y-2">
-              <SkeletonBlock className="h-14 rounded-lg" />
-              <SkeletonBlock className="h-20 rounded-lg" />
+              <SkeletonBlock className="h-14" />
+              <SkeletonBlock className="h-20" />
             </div>
           ) : runtime ? (
             <div className="space-y-3">
-              <dl className="grid grid-cols-2 gap-2 text-xs">
-                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
-                  <dt className="text-[10px] font-medium uppercase text-slate-500">Alembic Schema</dt>
-                  <dd className="mt-0.5 font-mono text-[11px] font-bold text-slate-900 truncate">
+              {/* Full untruncated alembic_revision spans full width */}
+              <dl className="ml-hairline-grid grid-cols-2 text-xs">
+                <div className="bg-[#F8F7F3] px-3 py-2 col-span-2">
+                  <dt className="ml-kicker">Alembic Revision</dt>
+                  <dd className="mt-0.5 font-mono text-[11.5px] font-semibold text-[#141413] break-words">
                     {runtime.alembic_revision ?? "—"}
                   </dd>
                 </div>
-                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
-                  <dt className="text-[10px] font-medium uppercase text-slate-500">
-                    Outbox Worker
-                  </dt>
+                <div className="bg-white px-3 py-2">
+                  <dt className="ml-kicker">Worker Heartbeat</dt>
                   <dd className="mt-0.5 flex items-center gap-1.5">
                     <span
-                      className={`h-2 w-2 rounded-full ${
-                        workerFresh ? "bg-emerald-500" : "bg-amber-500"
+                      className={`h-2 w-2 rounded-full shrink-0 ${
+                        workerFresh ? "bg-[#1F6E43]" : "bg-[#9A5B13]"
                       }`}
                     />
-                    <span className="font-mono text-[11px] font-semibold text-slate-900 truncate">
+                    <span className="font-mono text-[11px] font-semibold text-[#141413]">
                       {formatAgeSeconds(runtime.worker_last_heartbeat_at, nowMs)}
                     </span>
                   </dd>
                 </div>
-                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
-                  <dt className="text-[10px] font-medium uppercase text-slate-500">
-                    Активных песочниц
-                  </dt>
-                  <dd className="mt-0.5 font-mono text-sm font-bold text-slate-900 tabular-nums">
+                <div className="bg-white px-3 py-2">
+                  <dt className="ml-kicker">Активные песочницы</dt>
+                  <dd className="mt-0.5 font-mono text-[13px] font-bold text-[#141413] tabular-nums">
                     {runtime.active_sandboxes_count} / 25
                   </dd>
                 </div>
-                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
-                  <dt className="text-[10px] font-medium uppercase text-slate-500">
-                    Всего доставок Webhook
-                  </dt>
-                  <dd className="mt-0.5 font-mono text-sm font-bold text-slate-900 tabular-nums">
+                <div className="bg-white px-3 py-2 col-span-2 flex items-baseline justify-between">
+                  <dt className="ml-kicker">Всего доставок Webhook</dt>
+                  <dd className="font-mono text-[13px] font-bold text-[#141413] tabular-nums">
                     {runtime.total_webhook_deliveries}
                   </dd>
                 </div>
               </dl>
 
-              {/* Outbox Counts */}
+              {/* Responsive Outbox: grid-cols-2 on 360px, sm:grid-cols-5 on larger screens */}
               <div className="space-y-1.5">
-                <div className="text-[11px] font-semibold text-slate-600">
-                  Transactional Outbox (SKIP LOCKED):
+                <div className="flex items-baseline justify-between">
+                  <span className="text-[11.5px] font-semibold text-[#141413]">
+                    Фоновая очередь
+                  </span>
+                  <span className="ml-mono-token">SKIP LOCKED</span>
                 </div>
-                <div className="grid grid-cols-5 gap-1.5 text-center font-mono text-[11px] tabular-nums">
+                <div className="ml-hairline-grid grid-cols-2 sm:grid-cols-5 text-center font-mono tabular-nums">
                   {(["pending", "processing", "succeeded", "failed", "dlq"] as const).map((k) => {
                     const cnt = runtime.outbox_counts[k] ?? 0;
-                    const tone =
+                    const bg =
                       k === "dlq" && cnt > 0
-                        ? "border-rose-200 bg-rose-50 text-rose-800"
+                        ? "bg-[#F9EAE8] text-[#B42318]"
                         : k === "failed" && cnt > 0
-                          ? "border-amber-200 bg-amber-50 text-amber-900"
-                          : "border-slate-200 bg-white text-slate-800";
+                          ? "bg-[#F6EFE2] text-[#9A5B13]"
+                          : "bg-white text-[#141413]";
                     return (
-                      <div key={k} className={`rounded-md border px-1 py-1.5 ${tone}`}>
-                        <div className="text-xs font-bold">{cnt}</div>
-                        <div className="text-[9px] text-slate-500 truncate">{k}</div>
+                      <div key={k} className={`px-2 py-2 ${bg}`}>
+                        <div className="text-[13px] font-bold">{cnt}</div>
+                        <div className="text-[10px] text-[#52504A]">{k}</div>
                       </div>
                     );
                   })}
@@ -734,35 +742,35 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
 
               {/* Circuit Breakers */}
               <div className="space-y-1.5">
-                <div className="text-[11px] font-semibold text-slate-600">
-                  Circuit Breakers (runtime_circuit_breakers):
+                <div className="flex items-baseline justify-between">
+                  <span className="text-[11.5px] font-semibold text-[#141413]">
+                    Circuit Breakers
+                  </span>
+                  <span className="ml-mono-token">runtime_circuit_breakers</span>
                 </div>
                 {runtime.circuit_breakers.length > 0 ? (
-                  <div className="space-y-1.5">
+                  <div className="divide-y divide-[#E2E0D8] border border-[#E2E0D8]">
                     {runtime.circuit_breakers.map((cb) => {
                       const meta = CB_STATE_META[cb.state] ?? {
                         label: cb.state,
                         tone: "amber" as const,
                       };
                       return (
-                        <div
-                          key={cb.target_key}
-                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
-                        >
+                        <div key={cb.target_key} className="bg-white px-3 py-2 text-[11.5px] space-y-1">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-[11px] font-semibold text-slate-800 truncate">
+                            <span className="font-mono font-semibold text-[#141413] break-words">
                               {cb.target_key}
                             </span>
                             <Badge tone={meta.tone}>{meta.label}</Badge>
                           </div>
-                          <div className="mt-1 flex flex-wrap justify-between gap-1 text-[10px] text-slate-500 tabular-nums">
+                          <div className="flex flex-wrap justify-between gap-1 text-[10.5px] text-[#52504A] tabular-nums">
                             <span>Ошибок подряд: {cb.consecutive_failures}</span>
                             {cb.opened_until && (
                               <span>Открыт до: {formatDateTimeRu(cb.opened_until)}</span>
                             )}
                           </div>
                           {cb.last_error && (
-                            <div className="mt-1 truncate font-mono text-[10px] text-rose-700">
+                            <div className="font-mono text-[10.5px] text-[#B42318]">
                               {cb.last_error}
                             </div>
                           )}
@@ -771,48 +779,39 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
                     })}
                   </div>
                 ) : (
-                  <p className="text-xs text-slate-500">
-                    Все каналы доставки в штатном состоянии (CLOSED).
-                  </p>
+                  <p className="text-xs text-[#78756D]">Все каналы доставки в состоянии CLOSED.</p>
                 )}
               </div>
             </div>
           ) : null}
-        </Card>
+        </section>
 
-        {/* HMAC Webhook Inspector + Failure Simulator + DLQ Replay */}
-        <Card className="p-4 space-y-3.5 xl:col-span-7">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2">
-              <IconWebhook size={16} className="text-indigo-600" />
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">
-                  HMAC-SHA256 Webhook Inspector (0 SSRF)
+        {/* HMAC Webhook Inspector */}
+        <section className="ml-sheet p-4 space-y-3 xl:col-span-7">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex items-start gap-2 min-w-0">
+              <IconWebhook size={16} className="mt-0.5 text-[#0D4F55]" />
+              <div className="min-w-0">
+                <h2 className="text-[13px] font-bold text-[#141413]">
+                  HMAC-SHA256 Webhook Inspector
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Локальный sink для демонстрации ретраев, Circuit Breaker и DLQ Replay без
-                  исходящих запросов на произвольные URL
+                <p className="text-[11.5px] text-[#52504A]">
+                  Локальный sink без произвольных URL (0 SSRF) для проверки backoff, CB и DLQ Replay.
                 </p>
               </div>
             </div>
             {inspector?.circuit_breaker && (
-              <Badge
-                tone={
-                  (CB_STATE_META[inspector.circuit_breaker.state]?.tone ?? "amber")
-                }
-              >
-                CB: {inspector.circuit_breaker.state.toUpperCase()} (
-                {inspector.circuit_breaker.consecutive_failures})
+              <Badge tone={CB_STATE_META[inspector.circuit_breaker.state]?.tone ?? "amber"}>
+                <span className="font-mono">
+                  CB: {inspector.circuit_breaker.state.toUpperCase()} ({inspector.circuit_breaker.consecutive_failures})
+                </span>
               </Badge>
             )}
           </div>
 
-          {/* Mode Toggle + Test Ping */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border border-[#E2E0D8] bg-[#F8F7F3] p-3">
             <div className="space-y-1">
-              <div className="text-[11px] font-medium text-slate-600">
-                Режим локального Webhook Sink:
-              </div>
+              <div className="ml-kicker">Режим Webhook Sink</div>
               <SegmentedControl
                 ariaLabel="Режим Webhook Inspector"
                 options={INSPECTOR_MODES}
@@ -826,7 +825,7 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
               type="button"
               disabled={webhookBusy}
               onClick={() => void handleTestPing()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              className="ml-btn ml-btn-ink min-h-[38px] md:min-h-0"
             >
               <IconWebhook size={13} />
               <span>{webhookBusy ? "Отправляю…" : "Отправить test-ping"}</span>
@@ -834,37 +833,33 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
           </div>
 
           {!session ? (
-            <InlineAlert tone="indigo" title="Ленивый режим — песочница ещё не создана">
-              Переключите режим симулятора (например, <code className="font-mono">fail_500</code>)
-              или нажмите <strong>«Отправить test-ping»</strong> — создастся изолированная песочница
-              с персональным Circuit Breaker и журналом HMAC-доставок.
+            <InlineAlert tone="indigo" title="Ленивый режим · песочница не создана">
+              Переключите режим (<code className="font-mono">fail_500</code>) или нажмите «Отправить test-ping».
             </InlineAlert>
           ) : inspector ? (
             <div className="space-y-3">
-              {/* DLQ Jobs with 1-Click Replay */}
+              {/* DLQ Jobs */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-800">
-                    Dead-Letter Queue (DLQ · {inspector.dlq_jobs.length})
-                  </span>
+                <div className="text-[12px] font-bold text-[#141413]">
+                  Dead-Letter Queue · <span className="font-mono">{inspector.dlq_jobs.length}</span>
                 </div>
                 {inspector.dlq_jobs.length > 0 ? (
                   <div className="space-y-1.5">
                     {inspector.dlq_jobs.map((job) => (
                       <div
                         key={job.id}
-                        className="flex flex-col gap-2 rounded-lg border border-rose-200 bg-rose-50/60 px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between"
+                        className="flex flex-col gap-2 ml-alert ml-alert-loss sm:flex-row sm:items-center sm:justify-between"
                       >
                         <div className="min-w-0 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
                             <Badge tone="crimson">DLQ</Badge>
-                            <span className="font-semibold text-slate-900">{job.job_type}</span>
-                            <span className="text-slate-500">
-                              попыток {job.attempts}/{job.max_attempts}
+                            <span className="font-semibold">{job.job_type}</span>
+                            <span className="text-[#52504A]">
+                              {job.attempts}/{job.max_attempts}
                             </span>
                           </div>
                           {job.last_error && (
-                            <div className="truncate font-mono text-[10px] text-rose-800">
+                            <div className="font-mono text-[10.5px] break-words">
                               {job.last_error}
                             </div>
                           )}
@@ -873,74 +868,65 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
                           type="button"
                           disabled={replayingId === job.id}
                           onClick={() => void handleReplayDlq(job.id)}
-                          className="shrink-0 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                          className="ml-btn ml-btn-primary ml-btn-sm shrink-0 min-h-[38px] md:min-h-0"
                         >
-                          {replayingId === job.id ? "Повторяю…" : "DLQ Replay"}
+                          {replayingId === job.id ? "Повтор…" : "DLQ Replay"}
                         </button>
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <p className="text-xs text-slate-500">
-                    Очередь DLQ пуста. Включите <code className="font-mono">fail_500</code> и
-                    отправьте <code className="font-mono">test-ping</code>, чтобы увидеть backoff,
-                    открытие CB и попадание в DLQ.
+                  <p className="text-xs text-[#78756D]">
+                    Очередь DLQ пуста. Включите <code className="font-mono">fail_500</code> и отправьте test-ping.
                   </p>
                 )}
               </div>
 
-              {/* Recent Signed Deliveries */}
+              {/* Terminal SQL / HMAC Delivery Log */}
               <div className="space-y-1.5">
-                <div className="text-xs font-bold text-slate-800">
-                  Журнал HMAC-доставок ({inspector.deliveries.length})
+                <div className="flex items-baseline justify-between">
+                  <span className="text-[12px] font-bold text-[#141413]">
+                    Журнал HMAC-доставок ({inspector.deliveries.length})
+                  </span>
+                  <span className="ml-mono-token">X-AnomalyDesk-Signature</span>
                 </div>
                 {inspector.deliveries.length > 0 ? (
-                  <div className="max-h-[300px] overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200">
-                    {inspector.deliveries.map((d) => {
+                  <div className="max-h-[300px] overflow-y-auto border border-[#E2E0D8] divide-y divide-[#2B2A27]">
+                    {inspector.deliveries.map((d, idx) => {
                       const ok = d.status === "delivered";
                       return (
-                        <div key={d.id} className="bg-white px-3 py-2 text-xs space-y-1">
-                          <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <Badge tone={ok ? "emerald" : "crimson"}>
+                        <div key={d.id} className="bg-[#141413] text-[#F4F3EF] px-3 py-2 font-mono text-[11px] space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-[#78756D] tabular-nums">{String(idx + 1).padStart(2, "0")}</span>
+                              <span className={ok ? "text-[#7FD1A2] font-semibold" : "text-[#F29B94] font-semibold"}>
                                 {d.status}
-                                {d.http_status != null ? ` (${d.http_status})` : ""}
-                              </Badge>
-                              <span className="font-mono text-[11px] font-semibold text-slate-900">
-                                {d.event_type}
+                                {d.http_status != null ? ` ${d.http_status}` : ""}
                               </span>
-                              <span className="font-mono text-[10px] text-slate-500">
-                                attempt #{d.attempt_number}
-                              </span>
+                              <span className="text-[#F4F3EF]">{d.event_type}</span>
+                              <span className="text-[#9B978E]">#{d.attempt_number}</span>
                             </div>
-                            <span className="font-mono text-[10px] text-slate-400 tabular-nums">
+                            <span className="text-[10px] text-[#9B978E] tabular-nums">
                               {formatDateTimeRu(d.created_at)}
                             </span>
                           </div>
-                          <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[10px] text-slate-500">
-                            <span className="truncate">
-                              X-AnomalyDesk-Signature: sha256={d.signature_hmac_sha256.slice(0, 20)}…
-                            </span>
-                            {d.response_excerpt && (
-                              <span className="truncate max-w-[260px] text-slate-700">
-                                {d.response_excerpt}
-                              </span>
-                            )}
+                          <div className="overflow-x-auto whitespace-pre text-[10.5px] text-[#C9C6BC]">
+                            hmac=sha256={d.signature_hmac_sha256.slice(0, 28)}…
+                            {d.response_excerpt ? `  |  ${d.response_excerpt}` : ""}
                           </div>
                         </div>
                       );
                     })}
                   </div>
                 ) : (
-                  <p className="text-xs text-slate-500">
-                    Пока нет доставок — нажмите «Отправить test-ping» или одобрите инцидент в
-                    Telegram Preview.
+                  <p className="text-xs text-[#78756D]">
+                    Доставок пока нет — отправьте test-ping или одобрите инцидент в Telegram Preview.
                   </p>
                 )}
               </div>
             </div>
           ) : null}
-        </Card>
+        </section>
       </div>
     </div>
   );
