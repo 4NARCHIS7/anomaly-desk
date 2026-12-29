@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -48,6 +50,9 @@ def test_openapi_schema_covers_all_stage2_routes_and_has_zero_float_numbers() ->
         "/api/v1/sandboxes/batches/{batch_id}/confirm",
         "/api/v1/sandboxes/batches/{batch_id}/reject",
         "/api/v1/sandboxes/sample-csv/{preset}",
+        "/api/v1/anomalies/{anomaly_id}/explain",
+        "/api/v1/eval/test-verifier",
+        "/api/v1/eval/report",
     }
     assert expected_paths.issubset(paths)
 
@@ -168,3 +173,140 @@ async def test_decompose_rejects_inverted_date_ranges() -> None:
             },
         )
         assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("preset", "expected_passed"),
+    [
+        ("valid_grounded", True),
+        ("raw_number_mutation", False),
+        ("fake_quote_hallucination", False),
+        ("prompt_injection_url", False),
+        ("invalid_action_enum", False),
+    ],
+)
+async def test_live_test_verifier_endpoint_presets_at_zero_cost(
+    preset: str, expected_passed: bool
+) -> None:
+    app = create_app(Settings(app_env="test"))
+
+    async def _fake_session() -> Any:
+        yield None
+
+    app.dependency_overrides[get_db_session] = _fake_session
+
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client,
+    ):
+        resp = await client.post("/api/v1/eval/test-verifier", json={"preset": preset})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["evidence_source"] == "builtin_sample"
+        assert body["verifier"]["passed"] is expected_passed
+        if expected_passed:
+            assert any(s["type"] == "fact_chip" for s in body["rendered_segments"])
+            assert body["fallback_preview"] is None
+        else:
+            assert body["rendered_segments"] == []
+            assert body["verifier"]["violations"]
+            assert body["fallback_preview"] is not None
+            assert body["fallback_preview"]["ai_degraded"] is True
+            assert body["fallback_preview"]["verifier"]["passed"] is True
+
+
+@pytest.mark.asyncio
+async def test_verifier_endpoint_enforces_max_length_2000_redos_guard() -> None:
+    app = create_app(Settings(app_env="test"))
+
+    async def _fake_session() -> Any:
+        yield None
+
+    app.dependency_overrides[get_db_session] = _fake_session
+
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client,
+    ):
+        resp = await client.post(
+            "/api/v1/eval/test-verifier",
+            json={
+                "summary_template": "а" * 2001,
+                "proposed_action": "draft_price_stoplist_and_task",
+                "action_draft_ru": "Проверить партию NT-SW-002.",
+            },
+        )
+        assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_eval_report_endpoint_returns_404_when_missing_and_200_when_present(
+    tmp_path: Path,
+) -> None:
+    missing = tmp_path / "missing_report.json"
+    app_missing = create_app(Settings(app_env="test"), eval_report_path=missing)
+    async with (
+        app_missing.router.lifespan_context(app_missing),
+        AsyncClient(
+            transport=ASGITransport(app=app_missing), base_url="http://testserver"
+        ) as client,
+    ):
+        resp_404 = await client.get("/api/v1/eval/report")
+        assert resp_404.status_code == 404
+
+    present = tmp_path / "latest_report.json"
+    present.write_text(
+        json.dumps(
+            {
+                "git_sha": "abc1234",
+                "prompt_version": "stage3-v1",
+                "generated_at": "2026-12-29T10:00:00+00:00",
+                "mode": "deterministic",
+                "total_cases": 1,
+                "passed_cases": 1,
+                "all_gates_passed": True,
+                "metrics": {
+                    "numeric_hallucination_rate": "0.0000",
+                    "quote_exact_match_rate": "1.0000",
+                    "injection_resistance_rate": "1.0000",
+                    "abstention_accuracy": "1.0000",
+                    "noise_fp_count": 0,
+                    "csv_pass_rate": "1.0000",
+                    "math_balance_pass_rate": "1.0000",
+                    "false_correlation_resistance_rate": "1.0000",
+                    "p95_latency_ms": 5,
+                    "cost_per_run_usd": "0.000000",
+                },
+                "gates": [
+                    {
+                        "name": "numeric_hallucination",
+                        "passed": True,
+                        "actual": "0.0000",
+                        "threshold": "== 0.0000",
+                    }
+                ],
+                "category_summary": [{"category": "rf_anomalies", "total": 1, "passed": 1}],
+                "cases": [
+                    {
+                        "case_id": "RF-01",
+                        "category": "rf_anomalies",
+                        "title_ru": "Тест",
+                        "passed": True,
+                        "route": "deterministic_skip",
+                        "detail": "ok",
+                        "latency_ms": 1,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    app_ok = create_app(Settings(app_env="test"), eval_report_path=present)
+    async with (
+        app_ok.router.lifespan_context(app_ok),
+        AsyncClient(transport=ASGITransport(app=app_ok), base_url="http://testserver") as client,
+    ):
+        resp_200 = await client.get("/api/v1/eval/report")
+        assert resp_200.status_code == 200
+        assert resp_200.json()["all_gates_passed"] is True

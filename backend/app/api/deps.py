@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.ai.budget import IpHourlyRateLimiter
 from backend.app.config import Settings
 from backend.app.models import Sandbox
 from backend.app.sandbox.manager import (
@@ -21,6 +23,18 @@ def get_settings(request: Request) -> Settings:
     """Return typed application settings from FastAPI app state."""
     cfg: Settings = request.app.state.settings
     return cfg
+
+
+def get_ip_rate_limiter(request: Request) -> IpHourlyRateLimiter:
+    """Return the process-wide bounded per-IP hourly LLM rate limiter."""
+    limiter: IpHourlyRateLimiter = request.app.state.ip_rate_limiter
+    return limiter
+
+
+def get_eval_report_path(request: Request) -> Path:
+    """Return the filesystem path of the committed CI eval/latest_report.json artifact."""
+    path: Path = request.app.state.eval_report_path
+    return path
 
 
 async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:

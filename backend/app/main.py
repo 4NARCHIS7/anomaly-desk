@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, status
@@ -12,11 +13,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from backend.app import APP_NAME, APP_VERSION
-from backend.app.api.routers import analytics, anomalies, overview, sandboxes
+from backend.app.ai.budget import IpHourlyRateLimiter
+from backend.app.api.routers import ai, analytics, anomalies, overview, sandboxes
 from backend.app.config import Settings
 from backend.app.db import build_async_engine, build_session_factory, check_database_ready
 
 DBReadinessProbe = Callable[[], Awaitable[bool]]
+DEFAULT_EVAL_REPORT_PATH = Path(__file__).resolve().parents[2] / "eval" / "latest_report.json"
 
 
 class HealthResponse(BaseModel):
@@ -40,6 +43,7 @@ class ReadinessResponse(BaseModel):
 def create_app(
     settings: Settings | None = None,
     db_probe: DBReadinessProbe | None = None,
+    eval_report_path: Path | None = None,
 ) -> FastAPI:
     """Create and wire the AnomalyDesk FastAPI application."""
     cfg = settings or Settings()
@@ -50,6 +54,8 @@ def create_app(
 
     engine = build_async_engine(cfg)
     session_factory = build_session_factory(engine)
+    ip_rate_limiter = IpHourlyRateLimiter(max_requests=cfg.llm_ip_hourly_limit)
+    report_path = eval_report_path or DEFAULT_EVAL_REPORT_PATH
     probe: DBReadinessProbe = db_probe or (lambda: check_database_ready(engine))
 
     @asynccontextmanager
@@ -57,6 +63,8 @@ def create_app(
         application.state.settings = cfg
         application.state.engine = engine
         application.state.session_factory = session_factory
+        application.state.ip_rate_limiter = ip_rate_limiter
+        application.state.eval_report_path = report_path
         try:
             yield
         finally:
@@ -102,6 +110,7 @@ def create_app(
     application.include_router(anomalies.router)
     application.include_router(analytics.router)
     application.include_router(sandboxes.router)
+    application.include_router(ai.router)
 
     return application
 

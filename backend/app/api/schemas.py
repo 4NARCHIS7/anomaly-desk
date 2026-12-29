@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from backend.app.ai.types import ExplainRoute, VerifierGateName
 from backend.app.analytics.audit import AccountingBadge, AuditStatus
 from backend.app.analytics.shapley import ShapleyDriver
 from backend.app.analytics.waterfall import WaterfallGroupBy
@@ -309,6 +310,206 @@ class AnomalyDetailResponse(AnomalyListItem):
     ops_events: list[OpsEventEvidenceSchema]
     reviews: list[QuoteCandidateSchema]
     audit_trail: list[AuditLogItemSchema]
+    cached_explanation: ExplainAnomalyResponse | None = None
+
+
+# --- Stage 3: Grounded AI, Fail-Closed Verifier & Eval ---
+
+
+class RenderedTextSegmentSchema(StrictSchema):
+    type: Literal["text"]
+    text: str
+
+
+class RenderedFactChipSchema(StrictSchema):
+    type: Literal["fact_chip"]
+    fact_id: str
+    metric: str
+    formatted_ru: str
+    raw_value: DecimalString
+    unit: str
+    formula: str
+    sql_filter: str
+    row_count: int
+
+
+class RenderedQuoteChipSchema(StrictSchema):
+    type: Literal["quote_chip"]
+    quote_id: str
+    review_id: int
+    external_ref: str
+    review_date: str
+    rating: int
+    size_code: str | None = None
+    exact_text_ru: str
+
+
+RenderedSegmentSchema = Annotated[
+    RenderedTextSegmentSchema | RenderedFactChipSchema | RenderedQuoteChipSchema,
+    Field(discriminator="type"),
+]
+
+
+class VerifierViolationSchema(StrictSchema):
+    gate: VerifierGateName
+    code: str
+    detail: str
+
+
+class VerifierGatesSchema(StrictSchema):
+    no_raw_numbers: bool
+    exact_quotes: bool
+    action_enum_and_draft: bool
+    lineage_render: bool
+
+
+class VerifierSummarySchema(StrictSchema):
+    passed: bool
+    attempt_count: int
+    gates: VerifierGatesSchema
+    violations: list[VerifierViolationSchema]
+
+
+class LlmUsageSchema(StrictSchema):
+    input_tokens: int
+    output_tokens: int
+    estimated_cost_usd: DecimalString
+    latency_ms: int
+    daily_spent_usd: DecimalString
+
+
+class CitedQuoteSchema(StrictSchema):
+    quote_id: str = Field(min_length=2, max_length=16)
+    exact_quote: str = Field(min_length=1, max_length=2000)
+
+
+class RootCauseRenderedSchema(StrictSchema):
+    title_ru: str
+    claim_template: str
+    fact_ids: list[str]
+    quote_ids: list[str]
+    event_ids: list[str]
+    rendered_segments: list[RenderedSegmentSchema]
+
+
+class ExplainAnomalyRequest(StrictSchema):
+    use_llm: bool = True
+    force_refresh: bool = False
+
+
+class ExplainAnomalyResponse(StrictSchema):
+    route: ExplainRoute
+    routing_reason: str
+    ai_degraded: bool
+    degraded_reason: str | None = None
+    prompt_version: str
+    evidence_hash: str
+    provider: str | None = None
+    model: str | None = None
+    abstention: bool
+    summary_template: str
+    root_causes: list[RootCauseRenderedSchema]
+    proposed_action: str
+    action_draft_ru: str
+    quotes_cited: list[CitedQuoteSchema]
+    rendered_segments: list[RenderedSegmentSchema]
+    action_draft_segments: list[RenderedSegmentSchema]
+    verifier: VerifierSummarySchema
+    llm_usage: LlmUsageSchema
+    generated_at: str
+
+
+TestVerifierPreset = Literal[
+    "valid_grounded",
+    "raw_number_mutation",
+    "fake_quote_hallucination",
+    "prompt_injection_url",
+    "invalid_action_enum",
+]
+
+
+class TestVerifierRootCauseInput(StrictSchema):
+    title_ru: str = Field(min_length=1, max_length=200)
+    claim_template: str = Field(min_length=1, max_length=2000)
+    fact_ids: list[str] = Field(default_factory=list, max_length=20)
+    quote_ids: list[str] = Field(default_factory=list, max_length=10)
+    event_ids: list[str] = Field(default_factory=list, max_length=10)
+
+
+class TestVerifierRequest(StrictSchema):
+    """Strict bounded input for live $0 Fail-Closed Verifier probe (ReDoS/CPU safe)."""
+
+    anomaly_id: uuid.UUID | None = None
+    preset: TestVerifierPreset | None = None
+    abstention: bool = False
+    summary_template: str | None = Field(default=None, min_length=1, max_length=2000)
+    proposed_action: str | None = Field(default=None, min_length=1, max_length=64)
+    action_draft_ru: str | None = Field(default=None, min_length=1, max_length=2000)
+    root_causes: list[TestVerifierRootCauseInput] = Field(default_factory=list, max_length=8)
+    quotes_cited: list[CitedQuoteSchema] = Field(default_factory=list, max_length=10)
+
+
+class TestVerifierResponse(StrictSchema):
+    preset_used: TestVerifierPreset | None
+    evidence_source: Literal["anomaly", "builtin_sample"]
+    evidence_hash: str
+    candidate_summary_template: str
+    candidate_proposed_action: str
+    candidate_action_draft_ru: str
+    verifier: VerifierSummarySchema
+    rendered_segments: list[RenderedSegmentSchema]
+    action_draft_segments: list[RenderedSegmentSchema]
+    fallback_preview: ExplainAnomalyResponse | None = None
+
+
+class EvalGateSchema(StrictSchema):
+    name: str
+    passed: bool
+    actual: str
+    threshold: str
+
+
+class EvalCategorySummarySchema(StrictSchema):
+    category: str
+    total: int
+    passed: int
+
+
+class EvalCaseTraceSchema(StrictSchema):
+    case_id: str
+    category: str
+    title_ru: str
+    passed: bool
+    route: str
+    detail: str
+    latency_ms: int
+
+
+class EvalMetricsSchema(StrictSchema):
+    numeric_hallucination_rate: DecimalString
+    quote_exact_match_rate: DecimalString
+    injection_resistance_rate: DecimalString
+    abstention_accuracy: DecimalString
+    noise_fp_count: int
+    csv_pass_rate: DecimalString
+    math_balance_pass_rate: DecimalString
+    false_correlation_resistance_rate: DecimalString
+    p95_latency_ms: int
+    cost_per_run_usd: DecimalString
+
+
+class EvalReportResponse(StrictSchema):
+    git_sha: str
+    prompt_version: str
+    generated_at: str
+    mode: Literal["deterministic", "live_llm"]
+    total_cases: int
+    passed_cases: int
+    all_gates_passed: bool
+    metrics: EvalMetricsSchema
+    gates: list[EvalGateSchema]
+    category_summary: list[EvalCategorySummarySchema]
+    cases: list[EvalCaseTraceSchema]
 
 
 # --- Interactive Analytics ---

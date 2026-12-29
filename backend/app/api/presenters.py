@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.ai.service import is_valid_ai_cache
 from backend.app.analytics.audit import PeriodAuditResult
 from backend.app.analytics.decimal_utils import ZERO, q2, q4
 from backend.app.analytics.fact_ledger import (
@@ -24,6 +25,7 @@ from backend.app.api.schemas import (
     AnomalyListItem,
     AuditLogItemSchema,
     AuditSummarySchema,
+    ExplainAnomalyResponse,
     FactEntrySchema,
     FactLedgerSchema,
     IngestBatchResponse,
@@ -129,6 +131,10 @@ def present_anomaly_detail(
         for log in audit_logs
     ]
 
+    cached_expl: ExplainAnomalyResponse | None = None
+    if is_valid_ai_cache(anomaly.ai_cache_payload, evidence_hash=evidence_hash):
+        cached_expl = ExplainAnomalyResponse.model_validate(anomaly.ai_cache_payload)
+
     return AnomalyDetailResponse(
         **base.model_dump(exclude={"evidence_hash", "has_fact_ledger"}),
         evidence_hash=evidence_hash,
@@ -139,6 +145,7 @@ def present_anomaly_detail(
         ops_events=ops_events,
         reviews=quotes,
         audit_trail=trail,
+        cached_explanation=cached_expl,
     )
 
 
