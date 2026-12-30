@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **PR #1 (`fix/e2e-seller-polish`) — 6 Live E2E Seller UX & Logic Fixes (0 new deps, 0 DB migrations):**
+  - **CoW Overview Dedup & Clone Audit Trail Inheritance:** `GET /api/v1/overview` now runs `merge_cow_anomalies()` over base + sandbox rows by `incident_key` (chart legend, `top_bleeders`, and `active_anomalies_count` match the incident feed); `_ensure_cow_sandbox_target()` in `backend/app/hitl/service.py` inherits the base incident's registration audit entry (`Регистрация → Новый`) onto CoW clones with original timestamps and zero duplication on idempotent replays.
+  - **Sandbox Persistence & Immediate CSV Anomalies:** added owner-scoped `GET /api/v1/sandboxes/batches` returning persisted `ingest_batches`, current CoW `detected_anomalies`, and `override_row_count`, regenerated `frontend/src/api/schema.d.ts`, wired `SandboxScreen` to hydrate on mount (preserving batch log across tab switches and showing CSV-detected anomalies immediately in `CoW-дифф`), and synced header incident count badge immediately across CSV/simulation/HITL/reset mutations.
+  - **Russian `413` & `MISSING_REQUIRED_HEADERS` Next to Dropzone:** localized `413` (`2 МБ`) and `MISSING_REQUIRED_HEADERS` (listing headers found in file + expected Russian columns `дата`, `артикул`, `размер`, `склад`, `заказы`, `цена`), and rendered custom CSV upload errors (`413`, `422`, `429`) inline inside the CSV dropzone card.
+  - **Honest `90 дн.` Comparison Display:** shows calm `«Вся база 90 дн. · без сравнения»` when the previous baseline window is empty instead of misleading `+Δ (пред. 0 ₽)`.
+  - **Office NAT / Multi-Tab `429` Protection:** added `sandbox_max_per_ip: int = 3` (`SANDBOX_MAX_PER_IP=3`, keeping global VPS cap `25`) with updated quota tests and Russian `429` copy.
+  - **Russian Warehouses, Plurals, Compact `360px` Drawer & `Roadmap v1.1`:** mapped warehouse slugs (`Коледино`, `Казань`, `Электросталь`, `Озон Хоругвино`, `Озон Екатеринбург`, `1С Основной склад`) in backend invariant titles and SPA views, fixed Russian pluralizations (`батч/батча/батчей`, `строка/строки/строк`, `запись/записи/записей`), tightened sticky incident drawer header on `360px`, and added a 3-line `Roadmap v1.1` section in `README.md`; verified `162/162` live PG 16 tests, `34/34` Eval gates, `109.64 KB` gzip (`<= 120 KB`, `0` CDN, `0` any), and clean `alembic check`.
+
 ### Changed
 - **Mineral Ledger UI Redesign, Authentic Telegram Night Preview & 15 Visual/UX Bug Fixes (3 P0 + 9 P1 + 3 P2):**
   - Specification (`docs/specs/ui-redesign.md`) and updated `frontend/AGENTS.md`: replaced default indigo/shadow SaaS styling with **Mineral Ledger** (`#F4F3EF` canvas, flat `#FFFFFF` sheets with 0 shadows, `#ECEAE3` insets, `gap-px` `#E2E0D8` hairlines, `#141413` ink, single petrol accent `#0D4F55`, accounting `#1F6E43`/`#B42318`/`#9A5B13`), permanently removed `#4F46E5`, `IconSparkles`, chart gradients, rainbow channel pills, and neon `bg-emerald-500`.
