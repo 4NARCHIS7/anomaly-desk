@@ -64,7 +64,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d db
 
 # Idempotent first-run initialization:
 # Alembic migrations + 90-day RF seed + analytics scan + pre-warmed AI cache
-docker compose -f docker-compose.prod.yml --env-file .env.prod --profile init run --rm init
+docker compose -f docker-compose.prod.yml --env-file .env.prod --profile init run --rm -T init
 # Equivalent explicit one-liner:
 # docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm api sh -c \
 #   "alembic upgrade head && python -m backend.app.seed && python -m backend.app.analytics && python -m backend.app.ai"

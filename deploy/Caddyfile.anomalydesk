@@ -16,7 +16,7 @@ anomalydesk.example.com {
 			wrap json
 			fields {
 				request>uri query {
-					sandbox_token DELETE
+					delete sandbox_token
 				}
 				request>headers>X-Sandbox-Token delete
 			}
