@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { ApiError, fetchOverview } from "./api/client";
 import { Layout, type ScreenTab } from "./components/Layout";
 import { SandboxProvider, useSandbox } from "./lib/sandbox";
 import { useSandboxSse, type SseEventEnvelope } from "./lib/useSse";
@@ -18,11 +19,30 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 function AppShell() {
-  const { session } = useSandbox();
+  const { session, clearSandbox } = useSandbox();
   const [activeTab, setActiveTab] = useState<ScreenTab>("incidents");
   const [selectedAnomalyId, setSelectedAnomalyId] = useState<string | null>(null);
   const [activeAnomaliesCount, setActiveAnomaliesCount] = useState<number | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+
+  // Keep header incident badge synced immediately when mutating on Sandbox/Runtime tabs
+  useEffect(() => {
+    if (activeTab === "incidents") return;
+    const ctrl = new AbortController();
+    fetchOverview({
+      days: 30,
+      sandboxToken: session?.token,
+      signal: ctrl.signal,
+    })
+      .then((ov) => setActiveAnomaliesCount(ov.active_anomalies_count))
+      .catch((err) => {
+        if ((err as Error).name === "AbortError") return;
+        if (err instanceof ApiError && err.isSandboxExpired) {
+          void clearSandbox({ remote: false });
+        }
+      });
+    return () => ctrl.abort();
+  }, [activeTab, session?.token, refreshTick, clearSandbox]);
 
   const handleSelectTab = useCallback((next: ScreenTab) => {
     setActiveTab(next);

@@ -14,6 +14,7 @@ import type {
   OverviewResponse,
   RuntimeStatusResponse,
   SampleCsvPreset,
+  SandboxBatchesResponse,
   SimulateSandboxRequest,
   SimulateSandboxResponse,
   TelegramLinkResponse,
@@ -59,11 +60,18 @@ interface RequestOptions {
 }
 
 function localizeHttpError(status: number, rawDetail: string): string {
+  if (status === 413) {
+    if (/[А-Яа-яЁё]/.test(rawDetail)) return rawDetail;
+    return (
+      "Файл слишком большой (413): превышен лимит размера CSV — 2 МБ. " +
+      "Сократите период выгрузки или оставьте только нужные колонки."
+    );
+  }
   if (status === 429) {
     if (rawDetail.includes("client IP")) {
       return (
-        "Лимит песочниц (429): с этого IP уже открыта активная песочница. " +
-        "Если вы открывали её в другой вкладке, вернитесь туда или подождите истечения TTL (автоочистка GC)."
+        "Лимит песочниц (429): с этого IP уже открыт максимум активных песочниц (до 3 на IP). " +
+        "Закройте лишнюю сессию кнопкой «×» или подождите истечения TTL (автоочистка GC)."
       );
     }
     if (rawDetail.includes("Global active sandbox")) {
@@ -312,6 +320,16 @@ export function deleteCurrentSandbox(sandboxToken: string): Promise<void> {
   });
 }
 
+export function fetchSandboxBatches(
+  sandboxToken: string,
+  signal?: AbortSignal,
+): Promise<SandboxBatchesResponse> {
+  return requestJson<SandboxBatchesResponse>("/api/v1/sandboxes/batches", {
+    sandboxToken,
+    signal,
+  });
+}
+
 export function simulateSandboxAnomaly(
   preset: SimulateSandboxRequest["preset"],
   sandboxToken: string,
@@ -364,7 +382,10 @@ export async function uploadSandboxCsvRaw(params: {
     } catch {
       // ignore
     }
-    throw new ApiError(res.status, extractErrorDetail(payload, `Ошибка загрузки CSV (${res.status})`));
+    throw new ApiError(
+      res.status,
+      localizeHttpError(res.status, extractErrorDetail(payload, `Ошибка загрузки CSV (${res.status})`)),
+    );
   }
   return (await res.json()) as IngestBatchResponse;
 }

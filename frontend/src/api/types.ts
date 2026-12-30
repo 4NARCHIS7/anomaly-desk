@@ -50,6 +50,7 @@ export type SimulateSandboxRequest = Schema["SimulateSandboxRequest"];
 export type SimulateSandboxResponse = Schema["SimulateSandboxResponse"];
 export type IngestBatchResponse = Schema["IngestBatchResponse"];
 export type IngestViolation = Schema["IngestViolationSchema"];
+export type SandboxBatchesResponse = Schema["SandboxBatchesResponse"];
 
 export type TelegramStatusResponse = Schema["TelegramStatusResponse"];
 export type TelegramPreviewResponse = Schema["TelegramPreviewResponse"];

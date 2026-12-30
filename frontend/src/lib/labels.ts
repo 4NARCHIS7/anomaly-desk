@@ -20,6 +20,20 @@ export const CHANNEL_DOT_COLORS: Record<string, string> = {
   b2b_1c: "#9A5B13",
 };
 
+export const WAREHOUSE_LABELS: Record<string, string> = {
+  koledino: "Коледино",
+  kazan: "Казань",
+  elektrostal: "Электросталь",
+  ozon_khorugvino: "Озон Хоругвино",
+  ozon_ekb: "Озон Екатеринбург",
+  b2b_main_1c: "1С Основной склад",
+};
+
+export function formatWarehouseRu(code: string | null | undefined): string {
+  if (!code) return "—";
+  return WAREHOUSE_LABELS[code.toLowerCase()] ?? code;
+}
+
 export const ACCOUNTING_BADGE_META: Record<
   string,
   { label: string; token: string; hint: string; tone: "amber" | "emerald" | "indigo" }

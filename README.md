@@ -169,3 +169,11 @@ make frontend-check              # tsc --noEmit, vite build, <= 120 КБ gzip и
 - **Caddy и инструкция выкладки:** [deploy/Caddyfile.anomalydesk](deploy/Caddyfile.anomalydesk) (строгий same-origin CSP, `flush_interval -1` для SSE, очистка `?sandbox_token=` из access-логов) и пошаговый чеклист [deploy/VPS_DEPLOY.md](deploy/VPS_DEPLOY.md).
 - **Модель угроз и аудит безопасности:** [AUDIT.md](AUDIT.md).
 - **Архитектурные решения и спеки:** [ADR-0001](docs/decisions/ADR-0001-architecture-and-vps-budget.md), [ADR-0002](docs/decisions/ADR-0002-deterministic-math-and-fact-ledger.md), [docs/PROGRESS.md](docs/PROGRESS.md), [CHANGELOG.md](CHANGELOG.md).
+
+---
+
+## Roadmap v1.1
+
+- **Мастер авто-маппинга родных `.xlsx` WB / Ozon:** прямое распознавание колонок финансовых отчётов реализации без ручной переразметки CSV.
+- **Онбординг новых SKU в песочнице:** безопасная загрузка собственных артикулов селлера в изолированный CoW-контур без срабатывания `UNKNOWN_SKU`.
+- **Гибкие пороги инвариантов (self-hosted):** пользовательские лимиты маржи/лага выкупа и расширенные пресеты уведомлений для команд за общим офисным NAT.

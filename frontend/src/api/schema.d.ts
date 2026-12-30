@@ -280,6 +280,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sandboxes/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Sandbox Batches
+         * @description Return owner's CSV ingest batches, current CoW anomalies, and override_row_count.
+         */
+        get: operations["list_sandbox_batches_api_v1_sandboxes_batches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sandboxes/batches/{batch_id}/confirm": {
         parameters: {
             query?: never;
@@ -1763,6 +1783,23 @@ export interface components {
             /** Is Sandbox Scoped */
             is_sandbox_scoped: boolean;
         };
+        /**
+         * SandboxBatchesResponse
+         * @description Owner's persisted sandbox state: ingest batches, CoW anomalies, and override count.
+         */
+        SandboxBatchesResponse: {
+            /**
+             * Sandbox Id
+             * Format: uuid
+             */
+            sandbox_id: string;
+            /** Override Row Count */
+            override_row_count: number;
+            /** Batches */
+            batches: components["schemas"]["IngestBatchResponse"][];
+            /** Detected Anomalies */
+            detected_anomalies: components["schemas"]["AnomalyListItem"][];
+        };
         /** ShapleyPayloadSchema */
         ShapleyPayloadSchema: {
             /** Baseline Orders */
@@ -2626,6 +2663,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IngestBatchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_sandbox_batches_api_v1_sandboxes_batches_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Sandbox-Token"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxBatchesResponse"];
                 };
             };
             /** @description Validation Error */
