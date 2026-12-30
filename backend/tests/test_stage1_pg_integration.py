@@ -359,7 +359,9 @@ async def test_live_circuit_breaker_hard_blocked_and_soft_quarantine_staged_rows
 
 
 async def test_live_sandbox_quotas_and_ttl_gc_cascades_all_child_tables() -> None:
-    cfg = Settings(app_env="test", sandbox_max_active=2, sandbox_ttl_minutes=15)
+    cfg = Settings(
+        app_env="test", sandbox_max_per_ip=1, sandbox_max_active=2, sandbox_ttl_minutes=15
+    )
     engine = build_async_engine(cfg)
     session_factory = build_session_factory(engine)
     created_ids: list[uuid.UUID] = []
@@ -375,7 +377,7 @@ async def test_live_sandbox_quotas_and_ttl_gc_cascades_all_child_tables() -> Non
             sbx1 = await create_sandbox(session, client_ip="198.51.100.30", settings=cfg, now=now)
             created_ids.append(sbx1.sandbox.id)
 
-            # Per-IP quota (max 1 active per IP)
+            # Per-IP quota (configured max=1 active per IP)
             with pytest.raises(SandboxQuotaError, match="client IP"):
                 await create_sandbox(session, client_ip="198.51.100.30", settings=cfg, now=now)
 

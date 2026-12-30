@@ -223,7 +223,7 @@ async def test_live_api_sandbox_simulate_csv_quarantine_and_anti_idor() -> None:
             async with app.state.session_factory() as session:
                 await seed_database(session)
 
-            # 1. Create Sandbox A and Sandbox B; duplicate IP returns 429
+            # 1. Default per-IP quota allows 3 active sandboxes per IP; 4th -> 429
             sbx_a_resp = await client.post(
                 "/api/v1/sandboxes", headers={"X-Forwarded-For": "203.0.113.10"}
             )
@@ -232,10 +232,17 @@ async def test_live_api_sandbox_simulate_csv_quarantine_and_anti_idor() -> None:
             created_sandbox_ids.append(uuid.UUID(sbx_a["sandbox_id"]))
             token_a = sbx_a["sandbox_token"]
 
-            dup_ip_resp = await client.post(
+            for _ in range(cfg.sandbox_max_per_ip - 1):
+                extra_resp = await client.post(
+                    "/api/v1/sandboxes", headers={"X-Forwarded-For": "203.0.113.10"}
+                )
+                assert extra_resp.status_code == 201
+                created_sandbox_ids.append(uuid.UUID(extra_resp.json()["sandbox_id"]))
+
+            over_ip_resp = await client.post(
                 "/api/v1/sandboxes", headers={"X-Forwarded-For": "203.0.113.10"}
             )
-            assert dup_ip_resp.status_code == 429
+            assert over_ip_resp.status_code == 429
 
             sbx_b_resp = await client.post(
                 "/api/v1/sandboxes", headers={"X-Forwarded-For": "203.0.113.11"}
