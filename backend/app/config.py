@@ -56,6 +56,7 @@ class Settings(BaseSettings):
     sse_max_per_sandbox: int = Field(default=3, ge=1, le=20)
 
     sandbox_ttl_minutes: int = Field(default=60, ge=5, le=240)
+    sandbox_max_per_ip: int = Field(default=3, ge=1, le=25)
     sandbox_max_active: int = Field(default=25, ge=1, le=100)
     sandbox_max_csv_bytes: int = Field(default=2_097_152, ge=1024, le=10_485_760)
     sandbox_max_csv_rows: int = Field(default=10_000, ge=10, le=100_000)

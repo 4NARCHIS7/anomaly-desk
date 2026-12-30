@@ -62,7 +62,7 @@ async def create_sandbox(
     settings: Settings,
     now: datetime | None = None,
 ) -> CreatedSandbox:
-    """Create a CoW sandbox enforcing per-IP (1 active) and global (<=25 active) quotas."""
+    """Create a CoW sandbox enforcing per-IP (default <=3) and global (<=25 active) quotas."""
     current_time = now or datetime.now(UTC)
     ip_hash = hash_client_ip(client_ip, settings.webhook_hmac_secret.get_secret_value())
 
@@ -75,8 +75,10 @@ async def create_sandbox(
             Sandbox.expires_at > current_time,
         )
     )
-    if (active_for_ip or 0) >= 1:
-        raise SandboxQuotaError("Active sandbox already exists for this client IP.")
+    if (active_for_ip or 0) >= settings.sandbox_max_per_ip:
+        raise SandboxQuotaError(
+            f"Active sandbox limit ({settings.sandbox_max_per_ip}) reached for this client IP."
+        )
 
     total_active = await session.scalar(
         select(func.count())

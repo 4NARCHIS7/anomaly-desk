@@ -23,6 +23,7 @@ from backend.app.api.schemas import (
 )
 from backend.app.domain.enums import AnomalyStatus, ChannelCode
 from backend.app.domain.promo_calendar import match_rf_promo
+from backend.app.hitl.service import merge_cow_anomalies
 from backend.app.models import Anomaly, Channel, Sandbox
 from backend.app.sandbox.cow import build_effective_daily_ops_cte, fetch_effective_daily_ops
 
@@ -102,7 +103,7 @@ async def get_overview(
     previous_totals = aggregate_pnl(prev_pnl)
     pnl_summary = present_overview_pnl_summary(current_totals, previous_totals)
 
-    # Fetch anomalies visible to this session (base + own sandbox)
+    # Fetch anomalies visible to this session (CoW clones strictly shadow base rows by incident_key)
     scope_filter = (
         Anomaly.sandbox_id.is_(None)
         if sandbox_id is None
@@ -111,7 +112,8 @@ async def get_overview(
     anom_filters = [scope_filter]
     if channel_id is not None:
         anom_filters.append(Anomaly.channel_id == channel_id)
-    anomalies = (await session.execute(select(Anomaly).where(*anom_filters))).scalars().all()
+    raw_anomalies = (await session.execute(select(Anomaly).where(*anom_filters))).scalars().all()
+    anomalies = merge_cow_anomalies(raw_anomalies, sandbox_id=sandbox_id)
 
     # Build daily timeseries with promo + anomaly point markers
     timeseries: list[OverviewTimeseriesPoint] = []

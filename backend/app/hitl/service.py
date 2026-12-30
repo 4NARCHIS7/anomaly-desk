@@ -164,6 +164,40 @@ async def _ensure_cow_sandbox_target(
     if inserted_id is not None:
         cloned = await session.scalar(select(Anomaly).where(Anomaly.id == inserted_id))
         assert cloned is not None
+        # Inherit the base incident's registration audit trail so clone history stays intact
+        base_audits = (
+            (
+                await session.execute(
+                    select(AnomalyAuditLog)
+                    .where(AnomalyAuditLog.anomaly_id == source.id)
+                    .order_by(AnomalyAuditLog.created_at.asc(), AnomalyAuditLog.id.asc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for base_entry in base_audits:
+            session.add(
+                AnomalyAuditLog(
+                    anomaly_id=cloned.id,
+                    sandbox_id=sandbox.id,
+                    idempotency_key=None,
+                    from_status=base_entry.from_status,
+                    to_status=base_entry.to_status,
+                    action_enum=base_entry.action_enum,
+                    actor=base_entry.actor,
+                    actor_channel=base_entry.actor_channel,
+                    reason=base_entry.reason,
+                    metadata_json={
+                        **(base_entry.metadata_json or {}),
+                        "inherited_from_base_audit_id": base_entry.id,
+                        "cloned_from_base_id": str(source.id),
+                    },
+                    created_at=base_entry.created_at,
+                )
+            )
+        if base_audits:
+            await session.flush()
         return cloned, source.id
 
     # Concurrent request beat us to cloning; reload the winning row for version check

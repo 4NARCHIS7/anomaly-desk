@@ -9,9 +9,32 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
-REQUIRED_CANONICAL_HEADERS: frozenset[str] = frozenset(
-    {"op_date", "sku_code", "size_code", "warehouse_code", "orders_count", "avg_price_rub"}
+REQUIRED_HEADERS_RU_ORDER: tuple[tuple[str, str], ...] = (
+    ("op_date", "дата"),
+    ("sku_code", "артикул"),
+    ("size_code", "размер"),
+    ("warehouse_code", "склад"),
+    ("orders_count", "заказы"),
+    ("avg_price_rub", "цена"),
 )
+
+REQUIRED_CANONICAL_HEADERS: frozenset[str] = frozenset(
+    canonical for canonical, _ in REQUIRED_HEADERS_RU_ORDER
+)
+
+
+def format_csv_size_limit_ru(max_bytes: int) -> str:
+    """Format byte size limit in readable Russian (e.g., '2 МБ (2 097 152 байт)')."""
+    spaced_bytes = f"{max_bytes:,}".replace(",", " ")
+    if max_bytes >= 1_048_576 and max_bytes % 1_048_576 == 0:
+        return f"{max_bytes // 1_048_576} МБ ({spaced_bytes} байт)"
+    if max_bytes >= 1_048_576:
+        mb = f"{max_bytes / 1_048_576:.2f}".replace(".", ",")
+        return f"{mb} МБ ({spaced_bytes} байт)"
+    if max_bytes >= 1024 and max_bytes % 1024 == 0:
+        return f"{max_bytes // 1024} КБ ({spaced_bytes} байт)"
+    return f"{spaced_bytes} байт"
+
 
 # Russian + English column aliases normalized to canonical internal column names
 HEADER_ALIASES: dict[str, str] = {
@@ -208,7 +231,11 @@ def parse_csv_bytes(
 ) -> ParsedCsvResult:
     """Parse raw CSV bytes into strictly typed rows + structural violations."""
     if len(raw_bytes) > max_bytes:
-        raise CsvQuotaError(f"CSV size {len(raw_bytes)} bytes exceeds limit {max_bytes} bytes.")
+        raise CsvQuotaError(
+            f"Файл слишком большой: превышен лимит размера CSV — "
+            f"{format_csv_size_limit_ru(max_bytes)}. "
+            "Сократите период выгрузки или оставьте только нужные колонки."
+        )
 
     file_sha256 = hashlib.sha256(raw_bytes).hexdigest()
     decoded_text, detected_encoding = decode_csv_bytes(raw_bytes)
@@ -225,7 +252,7 @@ def parse_csv_bytes(
                     rule_code="EMPTY_CSV",
                     row_number=None,
                     field=None,
-                    detail="CSV file contains no data.",
+                    detail="CSV-файл не содержит данных.",
                 )
             ],
         )
@@ -247,7 +274,7 @@ def parse_csv_bytes(
                     rule_code="EMPTY_CSV",
                     row_number=None,
                     field=None,
-                    detail="CSV header row is missing.",
+                    detail="Отсутствует строка заголовков CSV.",
                 )
             ],
         )
@@ -260,12 +287,27 @@ def parse_csv_bytes(
     missing = sorted(REQUIRED_CANONICAL_HEADERS - header_set)
     issues: list[StructuralIssue] = []
     if missing:
+        found_headers = [col.strip().lstrip("\ufeff") for col in raw_header if col.strip()]
+        if found_headers:
+            found_preview = ", ".join(found_headers[:12])
+            if len(found_headers) > 12:
+                found_preview += f" и ещё {len(found_headers) - 12}"
+        else:
+            found_preview = "заголовки не распознаны"
+        missing_ru = [ru for canonical, ru in REQUIRED_HEADERS_RU_ORDER if canonical in missing]
+        expected_ru = ", ".join(ru for _, ru in REQUIRED_HEADERS_RU_ORDER)
         issues.append(
             StructuralIssue(
                 rule_code="MISSING_REQUIRED_HEADERS",
                 row_number=1,
                 field=",".join(missing),
-                detail=f"Missing required CSV columns: {', '.join(missing)}.",
+                detail=(
+                    f"Не хватает обязательных колонок: {', '.join(missing_ru)}. "
+                    f"В файле найдены заголовки: {found_preview}. "
+                    f"Ожидаются русские колонки: {expected_ru} "
+                    "(или англ. op_date, sku_code, size_code, warehouse_code, "
+                    "orders_count, avg_price_rub)."
+                ),
             )
         )
         return ParsedCsvResult(
@@ -286,7 +328,7 @@ def parse_csv_bytes(
             continue
         total_rows += 1
         if total_rows > max_rows:
-            raise CsvQuotaError(f"CSV row count exceeds limit of {max_rows} rows.")
+            raise CsvQuotaError(f"Слишком много строк в CSV: превышен лимит {max_rows} строк.")
 
         if len(raw_row) != expected_len:
             issues.append(

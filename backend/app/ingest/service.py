@@ -19,7 +19,12 @@ from backend.app.ingest.circuit_breaker import (
     CircuitBreakerDecision,
     evaluate_circuit_breaker,
 )
-from backend.app.ingest.parser import CsvQuotaError, ParsedOpsRow, parse_csv_bytes
+from backend.app.ingest.parser import (
+    CsvQuotaError,
+    ParsedOpsRow,
+    format_csv_size_limit_ru,
+    parse_csv_bytes,
+)
 from backend.app.models import Channel, DailyOps, IngestBatch, Sandbox, SandboxOverride, Sku
 from backend.app.sandbox.manager import SandboxExpiredError, SandboxNotFoundError
 
@@ -316,7 +321,9 @@ async def ingest_sandbox_csv(
 
     if len(raw_bytes) > settings.sandbox_max_csv_bytes:
         raise CsvQuotaError(
-            f"CSV size {len(raw_bytes)} exceeds max {settings.sandbox_max_csv_bytes} bytes."
+            "Файл слишком большой: превышен лимит размера CSV — "
+            f"{format_csv_size_limit_ru(settings.sandbox_max_csv_bytes)}. "
+            "Сократите период выгрузки или оставьте только нужные колонки."
         )
 
     parsed = parse_csv_bytes(

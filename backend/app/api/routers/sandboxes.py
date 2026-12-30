@@ -29,13 +29,14 @@ from backend.app.api.schemas import (
     CreateSandboxResponse,
     IngestBatchResponse,
     SampleCsvPreset,
+    SandboxBatchesResponse,
     SimulateSandboxRequest,
     SimulateSandboxResponse,
 )
 from backend.app.api.simulator import apply_sandbox_simulation
 from backend.app.config import Settings
 from backend.app.domain.enums import ChannelCode, IngestBatchStatus
-from backend.app.ingest.parser import CsvQuotaError
+from backend.app.ingest.parser import CsvQuotaError, format_csv_size_limit_ru
 from backend.app.ingest.service import (
     IngestBatchStateError,
     confirm_quarantined_batch,
@@ -59,7 +60,11 @@ async def _load_sandbox_anomaly_items(
             await session.execute(
                 select(Anomaly)
                 .where(Anomaly.sandbox_id == sandbox_id)
-                .order_by(Anomaly.created_at.desc(), Anomaly.incident_key.asc())
+                .order_by(
+                    Anomaly.is_abstention.asc(),
+                    Anomaly.created_at.desc(),
+                    Anomaly.incident_key.asc(),
+                )
             )
         )
         .scalars()
@@ -161,6 +166,11 @@ async def upload_sandbox_csv(
 ) -> IngestBatchResponse:
     """Stream raw CSV bytes with hard cutoff at SANDBOX_MAX_CSV_BYTES + 1 -> 413."""
     max_bytes = settings.sandbox_max_csv_bytes
+    size_limit_msg = (
+        f"Файл слишком большой (413): превышен лимит размера CSV — "
+        f"{format_csv_size_limit_ru(max_bytes)}. "
+        "Сократите период выгрузки или оставьте только нужные колонки."
+    )
 
     # Fast-fail when Content-Length header already exceeds VPS memory guard
     content_length_hdr = request.headers.get("content-length")
@@ -170,12 +180,12 @@ async def upload_sandbox_csv(
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid Content-Length header.",
+                detail="Некорректный заголовок Content-Length.",
             ) from exc
         if declared_len > max_bytes:
             raise HTTPException(
                 status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                detail=f"CSV payload exceeds maximum allowed size of {max_bytes} bytes.",
+                detail=size_limit_msg,
             )
 
     # Incremental streaming read with strict hard abort at max_bytes + 1 (chunked-safe)
@@ -187,20 +197,20 @@ async def upload_sandbox_csv(
             if total_bytes > max_bytes:
                 raise HTTPException(
                     status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                    detail=f"CSV payload exceeds maximum allowed size of {max_bytes} bytes.",
+                    detail=size_limit_msg,
                 )
             chunks.append(chunk)
     except ClientDisconnect as exc:
         raise HTTPException(
             status_code=499,
-            detail="Client disconnected before CSV upload completed.",
+            detail="Соединение разорвано до завершения загрузки CSV.",
         ) from exc
 
     raw_bytes = b"".join(chunks)
     if not raw_bytes:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="CSV request body is empty.",
+            detail="Пустой CSV-файл: тело запроса не содержит данных.",
         )
 
     try:
@@ -231,6 +241,34 @@ async def upload_sandbox_csv(
     return present_ingest_batch(
         result.batch,
         is_duplicate=result.is_duplicate,
+        detected_anomalies=anomalies,
+    )
+
+
+@router.get("/batches", response_model=SandboxBatchesResponse)
+async def list_sandbox_batches(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    sandbox: Annotated[Sandbox, Depends(get_required_sandbox)],
+) -> SandboxBatchesResponse:
+    """Return owner's CSV ingest batches, current CoW anomalies, and override_row_count."""
+    rows = (
+        (
+            await session.execute(
+                select(IngestBatch)
+                .where(IngestBatch.sandbox_id == sandbox.id)
+                .order_by(IngestBatch.created_at.desc(), IngestBatch.id.desc())
+                .limit(50)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    anomalies = await _load_sandbox_anomaly_items(session, sandbox_id=sandbox.id)
+    batches = [present_ingest_batch(b, is_duplicate=False, detected_anomalies=[]) for b in rows]
+    return SandboxBatchesResponse(
+        sandbox_id=sandbox.id,
+        override_row_count=sandbox.override_row_count,
+        batches=batches,
         detected_anomalies=anomalies,
     )
 

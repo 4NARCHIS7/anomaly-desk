@@ -26,6 +26,19 @@ INV2_OZON_LOC_FLOOR = Decimal("0.6000")
 INV4_BUYOUT_DROP_PP = Decimal("0.1000")
 INV6_MARGIN_DRIFT_4W = Decimal("-0.0300")
 
+WAREHOUSE_LABELS_RU: dict[str, str] = {
+    "koledino": "Коледино",
+    "kazan": "Казань",
+    "elektrostal": "Электросталь",
+    "ozon_khorugvino": "Озон Хоругвино",
+    "ozon_ekb": "Озон Екатеринбург",
+    "b2b_main_1c": "1С Основной склад",
+}
+
+
+def _wh_ru(warehouse_code: str) -> str:
+    return WAREHOUSE_LABELS_RU.get(warehouse_code.lower(), warehouse_code)
+
 
 @dataclass(frozen=True, slots=True)
 class ChannelMeta:
@@ -253,7 +266,7 @@ def evaluate_inv1_margin_breach(
         title = (
             f"Автоакция + обвал локализации Ozon: отрицательная маржа {sku_code}"
             if is_ozon_loc_combo
-            else f"Пробой минимальной маржи ({sku_code}, {ch}/{wh})"
+            else f"Пробой минимальной маржи ({sku_code}, {ch}/{_wh_ru(wh)})"
         )
         findings.append(
             InvariantFinding(
@@ -391,10 +404,10 @@ def evaluate_inv2_dimensions_or_logistics(
             else ProposedAction.DRAFT_PRICE_STOPLIST_AND_TASK
         )
         title = (
-            f"Фантомные габариты ({wh}): {sku_code} "
+            f"Фантомные габариты ({_wh_ru(wh)}): {sku_code} "
             f"({sku.declared_volume_l:.1f} л → {max_vol:.1f} л)"
             if is_phantom_dims and max_vol is not None
-            else f"Скачок логистики ({wh}): {sku_code} ({log_ratio:.2f}× от базы)"
+            else f"Скачок логистики ({_wh_ru(wh)}): {sku_code} ({log_ratio:.2f}× от базы)"
         )
         findings.append(
             InvariantFinding(
@@ -465,7 +478,8 @@ def evaluate_inv3_zombie_ads_oos(
                 period_start=p_start,
                 period_end=p_end,
                 title_ru=(
-                    f"Зомби-реклама на выбитую размерную сетку {sizes_label} ({sku_code}, {wh})"
+                    f"Зомби-реклама на выбитую размерную сетку {sizes_label} "
+                    f"({sku_code}, {_wh_ru(wh)})"
                 ),
                 estimated_impact_rub=q2(-abs(burn_rub)),
                 is_abstention=False,
@@ -586,7 +600,9 @@ def evaluate_inv4_buyout_cohort_drop(
                 warehouse_code=wh,
                 period_start=p_start,
                 period_end=p_end,
-                title_ru=f"Битая партия размера {size_code}: провал выкупа {sku_code} на {wh}",
+                title_ru=(
+                    f"Битая партия размера {size_code}: провал выкупа {sku_code} на {_wh_ru(wh)}"
+                ),
                 estimated_impact_rub=q2(-abs(lost_sales)),
                 is_abstention=False,
                 metrics={
