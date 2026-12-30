@@ -48,6 +48,7 @@ def test_openapi_schema_covers_all_stage2_routes_and_has_zero_float_numbers() ->
         "/api/v1/analytics/decompose",
         "/api/v1/analytics/audit",
         "/api/v1/sandboxes",
+        "/api/v1/sandboxes/batches",
         "/api/v1/sandboxes/simulate",
         "/api/v1/sandboxes/csv",
         "/api/v1/sandboxes/batches/{batch_id}/confirm",
@@ -141,6 +142,7 @@ async def test_csv_upload_streaming_cutoff_returns_413_without_reading_unbounded
             headers={"Content-Type": "text/csv", "X-Sandbox-Token": "sbx_dummy"},
         )
         assert resp_fixed.status_code == 413
+        assert "Файл слишком большой" in resp_fixed.json()["detail"]
 
         # 2. Chunked stream (no Content-Length) exceeding 1024 bytes -> hard stream cutoff 413
         async def _gen_chunks() -> Any:
@@ -153,6 +155,7 @@ async def test_csv_upload_streaming_cutoff_returns_413_without_reading_unbounded
             headers={"Content-Type": "text/csv", "X-Sandbox-Token": "sbx_dummy"},
         )
         assert resp_stream.status_code == 413
+        assert "превышен лимит размера CSV" in resp_stream.json()["detail"]
 
         # 3. Empty body -> 400
         resp_empty = await client.post(
@@ -161,6 +164,46 @@ async def test_csv_upload_streaming_cutoff_returns_413_without_reading_unbounded
             headers={"Content-Type": "text/csv", "X-Sandbox-Token": "sbx_dummy"},
         )
         assert resp_empty.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_csv_upload_413_default_2mb_message_in_russian() -> None:
+    """Default 2 MB limit produces a Russian 413 error mentioning '2 МБ'."""
+    cfg = Settings(app_env="test")
+    app = create_app(cfg)
+
+    fake_sandbox = Sandbox(
+        id=uuid.uuid4(),
+        token_hash="2" * 64,
+        client_ip_hash="3" * 64,
+        status="active",
+        override_row_count=0,
+        total_upload_bytes=0,
+        expires_at=datetime.now(UTC) + timedelta(minutes=30),
+    )
+
+    async def _fake_session() -> Any:
+        yield None
+
+    async def _fake_sandbox() -> Sandbox:
+        return fake_sandbox
+
+    app.dependency_overrides[get_db_session] = _fake_session
+    app.dependency_overrides[get_required_sandbox] = _fake_sandbox
+
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client,
+    ):
+        resp = await client.post(
+            "/api/v1/sandboxes/csv?channel_code=wb&filename=wb_2_3mb.csv",
+            content=b"0" * (cfg.sandbox_max_csv_bytes + 1),
+            headers={"Content-Type": "text/csv", "X-Sandbox-Token": "sbx_dummy"},
+        )
+        assert resp.status_code == 413
+        detail = resp.json()["detail"]
+        assert "2 МБ" in detail
+        assert "Файл слишком большой" in detail
 
 
 @pytest.mark.asyncio

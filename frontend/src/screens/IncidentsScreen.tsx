@@ -35,6 +35,7 @@ import {
   isNegativeDecimal,
   isPositiveDecimal,
   parseKopeks,
+  pluralRu,
 } from "../lib/format";
 import {
   ACCOUNTING_BADGE_META,
@@ -42,6 +43,7 @@ import {
   CHANNEL_MONO_LABELS,
   SEVERITY_META,
   STATUS_META,
+  formatWarehouseRu,
   type ChannelFilter,
 } from "../lib/labels";
 import { useSandbox } from "../lib/sandbox";
@@ -215,6 +217,10 @@ export function IncidentsScreen({
     ? (ACCOUNTING_BADGE_META[overview.accounting_badge] ?? ACCOUNTING_BADGE_META.mixed)
     : null;
   const costRow = overview?.pnl_summary.rows.find((r) => r.key === "channel_and_tax_costs");
+  const hasBaselineComparison = useMemo(() => {
+    if (!overview) return true;
+    return overview.pnl_summary.rows.some((r) => parseKopeks(r.previous_rub) !== 0n);
+  }, [overview]);
 
   return (
     <div className="space-y-3">
@@ -319,19 +325,27 @@ export function IncidentsScreen({
                       {formatRub(row.current_rub)}
                     </div>
 
-                    <div className="flex items-baseline justify-between gap-2 text-[11px] tabular-nums">
-                      <span className={`font-semibold whitespace-nowrap ${deltaToneClass(row)}`}>
-                        {formatRub(row.delta_rub, { showSign: true })}
-                        {row.delta_pct && (
-                          <span className="ml-1 font-medium opacity-85">
-                            ({formatRatioPct(row.delta_pct, { showSign: true })})
-                          </span>
-                        )}
-                      </span>
-                      <span className="text-[#78756D] whitespace-nowrap truncate">
-                        пред. {formatRub(row.previous_rub)}
-                      </span>
-                    </div>
+                    {hasBaselineComparison ? (
+                      <div className="flex items-baseline justify-between gap-2 text-[11px] tabular-nums">
+                        <span className={`font-semibold whitespace-nowrap ${deltaToneClass(row)}`}>
+                          {formatRub(row.delta_rub, { showSign: true })}
+                          {row.delta_pct && (
+                            <span className="ml-1 font-medium opacity-85">
+                              ({formatRatioPct(row.delta_pct, { showSign: true })})
+                            </span>
+                          )}
+                        </span>
+                        <span className="text-[#78756D] whitespace-nowrap truncate">
+                          пред. {formatRub(row.previous_rub)}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-[#78756D] truncate">
+                        {days === "90"
+                          ? "Вся база 90 дн. · без сравнения"
+                          : "Нет пред. базы · без сравнения"}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -403,7 +417,11 @@ export function IncidentsScreen({
           </div>
           {overview && overview.is_sandbox && (
             <Badge tone="indigo">
-              CoW дельт: <span className="font-mono">{overview.sandbox_override_count}</span>
+              CoW:{" "}
+              <span className="font-mono">
+                +{overview.sandbox_override_count}{" "}
+                {pluralRu(overview.sandbox_override_count, "строка", "строки", "строк")}
+              </span>
             </Badge>
           )}
         </div>
@@ -424,7 +442,9 @@ export function IncidentsScreen({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E0D8] px-4 py-2">
           <div className="flex flex-wrap items-baseline gap-2">
             <h2 className="text-[13px] font-bold text-[#141413]">Реестр инцидентов</h2>
-            <span className="ml-mono-token tabular-nums">{items.length} записей</span>
+            <span className="ml-mono-token tabular-nums">
+              {items.length} {pluralRu(items.length, "запись", "записи", "записей")}
+            </span>
             <span className="hidden lg:inline ml-mono-token">· j/k навигация · Enter открыть</span>
           </div>
 
@@ -446,7 +466,7 @@ export function IncidentsScreen({
         </div>
 
         {/* Column Header (Desktop) */}
-        <div className="hidden md:grid md:grid-cols-[120px_76px_minmax(0,1fr)_96px_150px_132px_20px] items-center gap-3 border-b border-[#E2E0D8] bg-[#F8F7F3] px-4 py-1.5 ml-kicker">
+        <div className="hidden md:grid md:grid-cols-[120px_76px_minmax(0,1fr)_96px_184px_124px_20px] items-center gap-3 border-b border-[#E2E0D8] bg-[#F8F7F3] px-4 py-1.5 ml-kicker">
           <span>Статус</span>
           <span>Канал</span>
           <span>Инцидент / инвариант</span>
@@ -500,7 +520,7 @@ export function IncidentsScreen({
                   className={`w-full text-left px-4 py-2 md:py-0 md:min-h-[42px] transition-colors cursor-pointer ${rowBg}`}
                 >
                   {/* Desktop flat 6-col ledger row */}
-                  <div className="hidden md:grid md:grid-cols-[120px_76px_minmax(0,1fr)_96px_150px_132px_20px] items-center gap-3">
+                  <div className="hidden md:grid md:grid-cols-[120px_76px_minmax(0,1fr)_96px_184px_124px_20px] items-center gap-3">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span
                         className="h-2 w-2 rounded-full shrink-0"
@@ -536,9 +556,16 @@ export function IncidentsScreen({
                       {formatDateRangeRu(item.period_start, item.period_end)}
                     </span>
 
-                    <span className="ml-mono-token truncate">
-                      {item.sku_code ?? "—"}
-                      {item.warehouse_code ? ` · ${item.warehouse_code}` : ""}
+                    <span
+                      className="text-[11px] text-[#52504A] truncate"
+                      title={
+                        item.warehouse_code
+                          ? `${item.sku_code ?? "—"} · ${formatWarehouseRu(item.warehouse_code)}`
+                          : (item.sku_code ?? "—")
+                      }
+                    >
+                      <span className="font-mono text-[#141413]">{item.sku_code ?? "—"}</span>
+                      {item.warehouse_code ? ` · ${formatWarehouseRu(item.warehouse_code)}` : ""}
                     </span>
 
                     <div className="text-right tabular-nums whitespace-nowrap">
@@ -601,6 +628,9 @@ export function IncidentsScreen({
                         {formatDateRangeRu(item.period_start, item.period_end)}
                       </span>
                       {item.sku_code && <span className="ml-mono-token">{item.sku_code}</span>}
+                      {item.warehouse_code && (
+                        <span className="truncate">{formatWarehouseRu(item.warehouse_code)}</span>
+                      )}
                     </div>
                   </div>
                 </button>

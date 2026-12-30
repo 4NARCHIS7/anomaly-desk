@@ -135,10 +135,13 @@ async def test_sse_pg_listen_reconnects_when_connection_broken(
 @pytest.mark.skipif(not LIVE_DB, reason="Requires live PostgreSQL 16 (RUN_LIVE_DB_TESTS=1)")
 @pytest.mark.asyncio
 async def test_delete_current_sandbox_cascades_and_frees_ip_quota() -> None:
-    """DELETE /api/v1/sandboxes/current cascades child data and allows immediate re-create."""
+    """Default 3/IP quota allows 3 active sandboxes, 4th -> 429, DELETE /current frees slot."""
     settings = Settings(app_env="test")
+    assert settings.sandbox_max_per_ip == 3
+    assert settings.sandbox_max_active == 25
     app = create_app(settings=settings, enable_sse_listener=False)
     unique_ip = "203.0.113.77"
+    extra_tokens: list[str] = []
 
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
@@ -148,7 +151,15 @@ async def test_delete_current_sandbox_cascades_and_frees_ip_quota() -> None:
             sbx_id = r1.json()["sandbox_id"]
             token1 = r1.json()["sandbox_token"]
 
-            # Second create from same IP hits 429 while active
+            # 2nd and 3rd sandboxes from same IP succeed under default sandbox_max_per_ip=3
+            for _ in range(settings.sandbox_max_per_ip - 1):
+                r_extra = await client.post(
+                    "/api/v1/sandboxes", headers={"X-Forwarded-For": unique_ip}
+                )
+                assert r_extra.status_code == 201
+                extra_tokens.append(r_extra.json()["sandbox_token"])
+
+            # 4th create from same IP hits 429 while 3 are active
             r_dup = await client.post("/api/v1/sandboxes", headers={"X-Forwarded-For": unique_ip})
             assert r_dup.status_code == 429
 
@@ -182,12 +193,13 @@ async def test_delete_current_sandbox_cascades_and_frees_ip_quota() -> None:
             r2 = await client.post("/api/v1/sandboxes", headers={"X-Forwarded-For": unique_ip})
             assert r2.status_code == 201
             token2 = r2.json()["sandbox_token"]
-            assert (
-                await client.delete(
-                    "/api/v1/sandboxes/current",
-                    headers={"X-Sandbox-Token": token2},
-                )
-            ).status_code == 204
+            for tok in [token2, *extra_tokens]:
+                assert (
+                    await client.delete(
+                        "/api/v1/sandboxes/current",
+                        headers={"X-Sandbox-Token": tok},
+                    )
+                ).status_code == 204
 
     # Verify zero orphaned rows remain in PG 16
     eng = build_async_engine(settings)
@@ -279,3 +291,151 @@ async def test_sse_stream_does_not_block_concurrent_csv_uploads() -> None:
     finally:
         server.should_exit = True
         await asyncio.wait_for(server_task, timeout=5.0)
+
+
+@pytest.mark.skipif(not LIVE_DB, reason="Requires live PostgreSQL 16 (RUN_LIVE_DB_TESTS=1)")
+@pytest.mark.asyncio
+async def test_e2e_polish_cow_overview_dedup_audit_inheritance_and_sandbox_batches() -> None:
+    """Verify CoW dedup on /overview, clone audit trail inheritance, and GET /sandboxes/batches."""
+    settings = Settings(app_env="test")
+    app = create_app(settings=settings, enable_sse_listener=False)
+    ip_a = f"203.0.113.{uuid.uuid4().int % 100 + 110}"
+    ip_b = f"203.0.113.{uuid.uuid4().int % 100 + 111}"
+    tokens_to_clean: list[str] = []
+
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        try:
+            # 1. Anonymous GET /api/v1/sandboxes/batches -> 401
+            assert (await client.get("/api/v1/sandboxes/batches")).status_code == 401
+
+            sbx_a = (
+                await client.post("/api/v1/sandboxes", headers={"X-Forwarded-For": ip_a})
+            ).json()
+            sbx_b = (
+                await client.post("/api/v1/sandboxes", headers={"X-Forwarded-For": ip_b})
+            ).json()
+            tok_a = sbx_a["sandbox_token"]
+            tok_b = sbx_b["sandbox_token"]
+            tokens_to_clean.extend([tok_a, tok_b])
+
+            # 2. Baseline overview before HITL approval
+            ov_before = (
+                await client.get("/api/v1/overview?days=30", headers={"X-Sandbox-Token": tok_a})
+            ).json()
+            list_before = (
+                await client.get("/api/v1/anomalies", headers={"X-Sandbox-Token": tok_a})
+            ).json()
+            inv2_base = next(it for it in list_before["items"] if it["invariant_code"] == "INV-2")
+            base_detail = (
+                await client.get(
+                    f"/api/v1/anomalies/{inv2_base['id']}",
+                    headers={"X-Sandbox-Token": tok_a},
+                )
+            ).json()
+            assert len(base_detail["audit_trail"]) >= 1
+            assert base_detail["audit_trail"][0]["from_status"] is None
+            assert base_detail["audit_trail"][0]["to_status"] == "new"
+
+            # 3. Approve base INV-2 -> creates CoW clone with inherited registration audit entry
+            act = await client.post(
+                f"/api/v1/anomalies/{inv2_base['id']}/actions",
+                headers={
+                    "X-Sandbox-Token": tok_a,
+                    "Idempotency-Key": f"e2e-app-{uuid.uuid4().hex[:8]}",
+                },
+                json={"target_status": "approved", "expected_version": inv2_base["version"]},
+            )
+            assert act.status_code == 200, act.text
+            clone_id = act.json()["anomaly"]["id"]
+            assert clone_id != inv2_base["id"]
+
+            clone_detail = (
+                await client.get(
+                    f"/api/v1/anomalies/{clone_id}",
+                    headers={"X-Sandbox-Token": tok_a},
+                )
+            ).json()
+            trail = clone_detail["audit_trail"]
+            assert len(trail) == 2
+            assert trail[0]["from_status"] is None
+            assert trail[0]["to_status"] == "new"
+            assert trail[1]["from_status"] == "new"
+            assert trail[1]["to_status"] == "approved"
+
+            # 4. GET /api/v1/overview deduplicates CoW clone over base row by incident_key
+            ov_after = (
+                await client.get("/api/v1/overview?days=30", headers={"X-Sandbox-Token": tok_a})
+            ).json()
+            list_after = (
+                await client.get("/api/v1/anomalies", headers={"X-Sandbox-Token": tok_a})
+            ).json()
+
+            marker_ids = {
+                m["anomaly_id"] for pt in ov_after["timeseries"] for m in pt["anomaly_markers"]
+            }
+            marker_keys = {
+                m["incident_key"] for pt in ov_after["timeseries"] for m in pt["anomaly_markers"]
+            }
+            assert len(marker_ids) == len(marker_keys)
+            assert inv2_base["id"] not in marker_ids
+            assert clone_id in marker_ids
+            assert len(marker_ids) <= list_after["total"]
+            assert len({b["incident_key"] for b in ov_after["top_bleeders"]}) == len(
+                ov_after["top_bleeders"]
+            )
+            assert ov_after["active_anomalies_count"] == ov_before["active_anomalies_count"] - 1
+
+            # 5. CSV upload (missing RU headers -> RU detail) + accepted CSV + GET /batches
+            raw_bad_wb = (
+                "\ufeffНомер отчёта;Артикул поставщика;К перечислению\n1;NT-HD-001;2500\n"
+            ).encode()
+            bad_up = await client.post(
+                "/api/v1/sandboxes/csv?channel_code=wb&filename=raw_wb.csv",
+                headers={"X-Sandbox-Token": tok_a, "Content-Type": "text/csv"},
+                content=raw_bad_wb,
+            )
+            assert bad_up.status_code == 200
+            assert bad_up.json()["status"] == "hard_blocked"
+            bad_detail = bad_up.json()["breaker_reasons"][0]["detail"]
+            assert "Артикул поставщика" in bad_detail
+            assert "дата, артикул, размер, склад, заказы, цена" in bad_detail
+
+            sample_cp = await client.get("/api/v1/sandboxes/sample-csv/cp1251_semicolon")
+            assert sample_cp.status_code == 200
+            ok_up = await client.post(
+                "/api/v1/sandboxes/csv?channel_code=wb&filename=wb_cp1251.csv",
+                headers={"X-Sandbox-Token": tok_a, "Content-Type": "text/csv"},
+                content=sample_cp.content,
+            )
+            assert ok_up.status_code == 200
+            assert ok_up.json()["status"] == "accepted"
+
+            batches_a = await client.get(
+                "/api/v1/sandboxes/batches",
+                headers={"X-Sandbox-Token": tok_a},
+            )
+            assert batches_a.status_code == 200
+            body_a = batches_a.json()
+            assert body_a["sandbox_id"] == sbx_a["sandbox_id"]
+            assert body_a["override_row_count"] >= 1
+            assert len(body_a["batches"]) == 2
+            assert {b["filename"] for b in body_a["batches"]} == {"raw_wb.csv", "wb_cp1251.csv"}
+            assert any(a["id"] == clone_id for a in body_a["detected_anomalies"])
+
+            # Anti-IDOR: Sandbox B sees 0 of Sandbox A's batches, overrides, or CoW anomalies
+            batches_b = await client.get(
+                "/api/v1/sandboxes/batches",
+                headers={"X-Sandbox-Token": tok_b},
+            )
+            assert batches_b.status_code == 200
+            body_b = batches_b.json()
+            assert body_b["sandbox_id"] == sbx_b["sandbox_id"]
+            assert body_b["override_row_count"] == 0
+            assert body_b["batches"] == []
+            assert body_b["detected_anomalies"] == []
+        finally:
+            for tok in tokens_to_clean:
+                await client.delete("/api/v1/sandboxes/current", headers={"X-Sandbox-Token": tok})

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from "react"
 import {
   ApiError,
   confirmSandboxBatch,
-  fetchOverview,
   fetchSampleCsvBytes,
+  fetchSandboxBatches,
   rejectSandboxBatch,
   simulateSandboxAnomaly,
   uploadSandboxCsvRaw,
@@ -14,7 +14,6 @@ import type {
   IngestBatchResponse,
   SampleCsvPreset,
   SimulateSandboxRequest,
-  SimulateSandboxResponse,
 } from "../api/types";
 import {
   IconCheck,
@@ -34,6 +33,7 @@ import {
   PROMO_LABELS,
   SAMPLE_CSV_PRESETS,
   SIMULATION_PRESETS,
+  formatWarehouseRu,
 } from "../lib/labels";
 import { useSandbox } from "../lib/sandbox";
 
@@ -61,7 +61,8 @@ export function SandboxScreen({
   const { session, remainingSeconds, isCreating, ensureSandbox, clearSandbox } = useSandbox();
   const [overrideCount, setOverrideCount] = useState<number>(0);
   const [busySim, setBusySim] = useState<SimulateSandboxRequest["preset"] | null>(null);
-  const [simResult, setSimResult] = useState<SimulateSandboxResponse | null>(null);
+  const [simHeadline, setSimHeadline] = useState<string | null>(null);
+  const [detectedAnomalies, setDetectedAnomalies] = useState<AnomalyListItem[]>([]);
 
   const [busySample, setBusySample] = useState<SampleCsvPreset | null>(null);
   const [uploadChannel, setUploadChannel] = useState<ChannelCode>("wb");
@@ -70,31 +71,53 @@ export function SandboxScreen({
   const [batches, setBatches] = useState<IngestBatchResponse[]>([]);
   const [busyBatchId, setBusyBatchId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [uploadErrorMsg, setUploadErrorMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const syncSeqRef = useRef(0);
 
-  const syncOverrideCount = useCallback(async () => {
-    if (!session) {
-      setOverrideCount(0);
-      return;
-    }
-    try {
-      const ov = await fetchOverview({ days: 7, sandboxToken: session.token });
-      setOverrideCount(ov.sandbox_override_count);
-    } catch (err) {
-      if (err instanceof ApiError && err.isSandboxExpired) {
-        void clearSandbox({ remote: false });
+  const syncSandboxState = useCallback(
+    async (
+      tokenOverride?: string | null,
+      opts?: { duplicateBatchId?: string | null; signal?: AbortSignal },
+    ) => {
+      const seq = ++syncSeqRef.current;
+      const effectiveToken = tokenOverride !== undefined ? tokenOverride : (session?.token ?? null);
+      if (!effectiveToken) {
+        setOverrideCount(0);
+        setBatches([]);
+        setDetectedAnomalies([]);
+        setSimHeadline(null);
+        return;
       }
-    }
-  }, [session, clearSandbox]);
+      try {
+        const state = await fetchSandboxBatches(effectiveToken, opts?.signal);
+        if (seq !== syncSeqRef.current) return;
+        setOverrideCount(state.override_row_count);
+        setDetectedAnomalies(state.detected_anomalies);
+        const dupId = opts?.duplicateBatchId ?? null;
+        setBatches(
+          state.batches.map((b) => (dupId && b.batch_id === dupId ? { ...b, is_duplicate: true } : b)),
+        );
+      } catch (err) {
+        if ((err as Error).name === "AbortError") return;
+        if (err instanceof ApiError && err.isSandboxExpired) {
+          void clearSandbox({ remote: false });
+        }
+      }
+    },
+    [session?.token, clearSandbox],
+  );
 
   useEffect(() => {
-    void syncOverrideCount();
-  }, [syncOverrideCount]);
+    const ctrl = new AbortController();
+    void syncSandboxState(session?.token ?? null, { signal: ctrl.signal });
+    return () => ctrl.abort();
+  }, [session?.token, syncSandboxState]);
 
   const upsertBatch = (next: IngestBatchResponse) => {
     setBatches((prev) => {
       const idx = prev.findIndex((b) => b.batch_id === next.batch_id);
-      if (idx === -1) return [next, ...prev].slice(0, 8);
+      if (idx === -1) return [next, ...prev];
       const copy = [...prev];
       copy[idx] = next;
       return copy;
@@ -104,11 +127,14 @@ export function SandboxScreen({
   const handleSimulate = async (preset: SimulateSandboxRequest["preset"]) => {
     setBusySim(preset);
     setErrorMsg(null);
+    setUploadErrorMsg(null);
     try {
       const sbx = await ensureSandbox();
       const res = await simulateSandboxAnomaly(preset, sbx.token);
-      setSimResult(res);
+      syncSeqRef.current += 1;
+      setSimHeadline(res.description_ru);
       setOverrideCount(res.override_row_count);
+      setDetectedAnomalies(res.detected_anomalies);
       onSandboxMutated();
     } catch (err) {
       if (err instanceof ApiError && err.isSandboxExpired) {
@@ -123,6 +149,7 @@ export function SandboxScreen({
   const handleRunSampleCsv = async (preset: SampleCsvPreset) => {
     setBusySample(preset);
     setErrorMsg(null);
+    setUploadErrorMsg(null);
     try {
       const sample = await fetchSampleCsvBytes(preset);
       const sbx = await ensureSandbox();
@@ -133,7 +160,11 @@ export function SandboxScreen({
         sandboxToken: sbx.token,
       });
       upsertBatch(batch);
-      await syncOverrideCount();
+      setSimHeadline(null);
+      setDetectedAnomalies(batch.detected_anomalies);
+      await syncSandboxState(sbx.token, {
+        duplicateBatchId: batch.is_duplicate ? batch.batch_id : null,
+      });
       onSandboxMutated();
     } catch (err) {
       if (err instanceof ApiError && err.isSandboxExpired) {
@@ -148,6 +179,7 @@ export function SandboxScreen({
   const handleUploadRawFile = async (file: File) => {
     setUploadingFile(true);
     setErrorMsg(null);
+    setUploadErrorMsg(null);
     try {
       const sbx = await ensureSandbox();
       const batch = await uploadSandboxCsvRaw({
@@ -157,13 +189,17 @@ export function SandboxScreen({
         sandboxToken: sbx.token,
       });
       upsertBatch(batch);
-      await syncOverrideCount();
+      setSimHeadline(null);
+      setDetectedAnomalies(batch.detected_anomalies);
+      await syncSandboxState(sbx.token, {
+        duplicateBatchId: batch.is_duplicate ? batch.batch_id : null,
+      });
       onSandboxMutated();
     } catch (err) {
       if (err instanceof ApiError && err.isSandboxExpired) {
         void clearSandbox({ remote: false });
       }
-      setErrorMsg(err instanceof Error ? err.message : "Не удалось обработать CSV файл");
+      setUploadErrorMsg(err instanceof Error ? err.message : "Не удалось обработать CSV файл");
     } finally {
       setUploadingFile(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -180,7 +216,8 @@ export function SandboxScreen({
           ? await confirmSandboxBatch(batchId, session.token)
           : await rejectSandboxBatch(batchId, session.token);
       upsertBatch(updated);
-      await syncOverrideCount();
+      setDetectedAnomalies(updated.detected_anomalies);
+      await syncSandboxState(session.token);
       onSandboxMutated();
     } catch (err) {
       if (err instanceof ApiError && err.isSandboxExpired) {
@@ -199,8 +236,9 @@ export function SandboxScreen({
     if (file) void handleUploadRawFile(file);
   };
 
-  const detected: readonly AnomalyListItem[] = simResult?.detected_anomalies ?? [];
-  const activeStep = simResult ? (detected.length > 0 ? 2 : 1) : overrideCount > 0 ? 1 : 0;
+  const detected: readonly AnomalyListItem[] = detectedAnomalies;
+  const activeStep =
+    detected.length > 0 ? 2 : overrideCount > 0 || batches.length > 0 ? 1 : 0;
 
   return (
     <div className="space-y-3">
@@ -236,9 +274,11 @@ export function SandboxScreen({
             type="button"
             onClick={() => {
               void clearSandbox().then(() => {
-                setSimResult(null);
+                setSimHeadline(null);
+                setDetectedAnomalies([]);
                 setBatches([]);
                 setOverrideCount(0);
+                setUploadErrorMsg(null);
                 onSandboxMutated();
               });
             }}
@@ -437,6 +477,8 @@ export function SandboxScreen({
                 {uploadingFile ? "Загрузка…" : "Выбрать файл"}
               </label>
             </div>
+
+            {uploadErrorMsg && <InlineAlert tone="crimson">{uploadErrorMsg}</InlineAlert>}
           </section>
         </div>
 
@@ -488,15 +530,18 @@ export function SandboxScreen({
               </div>
             </div>
 
-            {/* Active Simulation Result */}
-            {simResult ? (
+            {/* Detected CoW Anomalies (from CSV ingest, 1-click simulation, or persisted sandbox) */}
+            {detected.length > 0 || simHeadline || overrideCount > 0 ? (
               <div className="p-4 space-y-2.5">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <div className="text-[12.5px] font-semibold text-[#141413]">
-                    {simResult.description_ru}
+                    {simHeadline ??
+                      (detected.length > 0
+                        ? `Найдено в песочнице CoW: ${detected.length} ${pluralRu(detected.length, "инцидент", "инцидента", "инцидентов")}`
+                        : "Дельта песочницы применена к базовым 90 дням")}
                   </div>
                   <span className="ml-mono-token tabular-nums">
-                    overrides: {simResult.override_row_count}
+                    {overrideCount} {pluralRu(overrideCount, "строка", "строки", "строк")}
                   </span>
                 </div>
 
@@ -517,12 +562,19 @@ export function SandboxScreen({
                             <span className="font-mono">
                               {CHANNEL_MONO_LABELS[an.channel_code] ?? an.channel_code}
                             </span>
+                            {an.warehouse_code && (
+                              <span>{formatWarehouseRu(an.warehouse_code)}</span>
+                            )}
                             <span className="ml-mono-token">
-                              {an.invariant_code ?? an.anomaly_kind}
+                              {an.is_abstention ? "abstention" : (an.invariant_code ?? an.anomaly_kind)}
                             </span>
-                            <span className="font-semibold text-[#B42318] tabular-nums">
-                              {formatRub(an.estimated_impact_rub, { showSign: true })}
-                            </span>
+                            {an.is_abstention ? (
+                              <span className="text-[#78756D]">данных недостаточно</span>
+                            ) : (
+                              <span className="font-semibold text-[#B42318] tabular-nums">
+                                {formatRub(an.estimated_impact_rub, { showSign: true })}
+                              </span>
+                            )}
                           </div>
                         </div>
                         <span className="inline-flex items-center gap-0.5 text-[12px] font-semibold text-[#0D4F55] shrink-0">
@@ -540,7 +592,7 @@ export function SandboxScreen({
               </div>
             ) : (
               <div className="p-4 text-[12px] text-[#78756D]">
-                Запустите сценарий слева, чтобы увидеть diff дельт, найденные аномалии и перейти к карточке расследования.
+                Запустите сценарий или загрузите CSV слева, чтобы увидеть diff дельт, найденные аномалии и перейти к карточке расследования.
               </div>
             )}
           </section>
@@ -552,7 +604,9 @@ export function SandboxScreen({
                 <h2 className="text-[13px] font-bold text-[#141413]">
                   Журнал инжеста · 2-уровневый Circuit Breaker
                 </h2>
-                <span className="ml-mono-token">{batches.length} батчей</span>
+                <span className="ml-mono-token tabular-nums">
+                  {batches.length} {pluralRu(batches.length, "батч", "батча", "батчей")}
+                </span>
               </div>
             </div>
 

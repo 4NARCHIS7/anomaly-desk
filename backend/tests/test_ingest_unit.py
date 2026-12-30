@@ -52,14 +52,34 @@ def test_parse_csv_supports_cp1251_russian_headers() -> None:
 
 
 def test_parse_csv_enforces_byte_and_row_quotas() -> None:
-    with pytest.raises(CsvQuotaError):
+    with pytest.raises(CsvQuotaError, match="Файл слишком большой"):
         parse_csv_bytes(b"a" * 2048, max_bytes=1024)
+
+    with pytest.raises(CsvQuotaError, match="2 МБ"):
+        parse_csv_bytes(b"a" * (2_097_152 + 1))
 
     csv_rows = "op_date,sku_code,size_code,warehouse_code,orders_count,avg_price_rub\n" + (
         "2026-12-20,NT-HD-001,M,koledino,10,3350.00\n" * 12
     )
-    with pytest.raises(CsvQuotaError):
+    with pytest.raises(CsvQuotaError, match="Слишком много строк"):
         parse_csv_bytes(csv_rows.encode("utf-8"), max_rows=10)
+
+
+def test_parse_csv_missing_required_headers_reports_found_and_expected_russian_columns() -> None:
+    raw_wb_export = (
+        "\ufeffНомер отчёта;Srid;Артикул поставщика;К перечислению продавцу\n"
+        "12345;srid-1;NT-HD-001;2450,00\n"
+    ).encode()
+    result = parse_csv_bytes(raw_wb_export)
+    assert result.detected_encoding == "utf-8-sig"
+    assert len(result.structural_issues) == 1
+    issue = result.structural_issues[0]
+    assert issue.rule_code == "MISSING_REQUIRED_HEADERS"
+    assert issue.row_number == 1
+    assert "Номер отчёта" in issue.detail
+    assert "Артикул поставщика" in issue.detail
+    for expected_ru in ("дата", "артикул", "размер", "склад", "заказы", "цена"):
+        assert expected_ru in issue.detail
 
 
 def test_circuit_breaker_hard_blocks_corruptions() -> None:

@@ -27,6 +27,7 @@ import {
   PROPOSED_ACTION_LABELS,
   SEVERITY_META,
   STATUS_META,
+  formatWarehouseRu,
 } from "../../lib/labels";
 import { useSandbox } from "../../lib/sandbox";
 import { ShapleyChart, WaterfallChart } from "../charts/SvgCharts";
@@ -174,22 +175,24 @@ export function IncidentDrawer({
         className="flex h-[94vh] w-full flex-col border-t border-[#C9C6BC] bg-[#F4F3EF] lg:h-full lg:max-w-[680px] lg:border-t-0 lg:border-l overflow-hidden"
       >
         {/* Mobile Sheet Grabber */}
-        <div className="flex justify-center bg-white pt-2 pb-1 lg:hidden">
+        <div className="flex justify-center bg-white pt-1.5 pb-0.5 lg:hidden">
           <span className="h-1 w-9 bg-[#C9C6BC]" />
         </div>
 
-        {/* Sticky Flat Header */}
-        <div className="border-b border-[#E2E0D8] bg-white px-4 py-3 sm:px-5">
+        {/* Sticky Flat Header (compact on 360px, spacious on desktop) */}
+        <div className="border-b border-[#E2E0D8] bg-white px-3.5 py-2 sm:px-5 sm:py-3">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
               {detail ? (
                 <>
-                  <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                  <div className="mb-0.5 sm:mb-1 flex flex-wrap items-center gap-1 sm:gap-1.5">
                     {sev && <Badge tone={sev.tone}>{sev.label}</Badge>}
                     {st && (
                       <Badge tone={st.tone}>
                         <span>{st.label}</span>
-                        <span className="font-mono text-[10px] opacity-75">· {st.token}</span>
+                        <span className="hidden sm:inline font-mono text-[10px] opacity-75">
+                          · {st.token}
+                        </span>
                       </Badge>
                     )}
                     <span className="ml-badge ml-badge-neutral font-mono">
@@ -201,15 +204,19 @@ export function IncidentDrawer({
                     </span>
                     {detail.invariant_code && (
                       <span className="ml-mono-token">
-                        {detail.invariant_code} · {INVARIANT_LABELS[detail.invariant_code] ?? ""}
+                        {detail.invariant_code}
+                        <span className="hidden sm:inline">
+                          {" "}
+                          · {INVARIANT_LABELS[detail.invariant_code] ?? ""}
+                        </span>
                       </span>
                     )}
                     {detail.sandbox_id && <Badge tone="indigo">CoW</Badge>}
                   </div>
-                  <h2 className="text-[15px] sm:text-[16px] font-bold leading-snug text-[#141413]">
+                  <h2 className="text-[14px] sm:text-[16px] font-bold leading-tight sm:leading-snug text-[#141413]">
                     {detail.title_ru}
                   </h2>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[#52504A]">
+                  <div className="mt-0.5 sm:mt-1 flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-0.5 text-[11px] text-[#52504A]">
                     <span className="tabular-nums">
                       {formatDateRangeRu(detail.period_start, detail.period_end)}
                     </span>
@@ -219,7 +226,9 @@ export function IncidentDrawer({
                         {detail.size_code ? ` · ${detail.size_code}` : ""}
                       </span>
                     )}
-                    {detail.warehouse_code && <span>Склад: {detail.warehouse_code}</span>}
+                    {detail.warehouse_code && (
+                      <span>Склад: {formatWarehouseRu(detail.warehouse_code)}</span>
+                    )}
                     <span className="ml-mono-token">v{detail.version}</span>
                     {detail.estimated_impact_rub && (
                       <span
@@ -246,16 +255,23 @@ export function IncidentDrawer({
               type="button"
               onClick={onClose}
               aria-label="Закрыть карточку"
-              className="ml-touch -mr-2 -mt-1 md:m-0 border border-[#C9C6BC] bg-white p-1.5 text-[#52504A] hover:bg-[#ECEAE3] hover:text-[#141413] cursor-pointer"
+              className="ml-touch -mr-1.5 -mt-1.5 sm:m-0 border border-[#C9C6BC] bg-white p-1.5 text-[#52504A] hover:bg-[#ECEAE3] hover:text-[#141413] cursor-pointer shrink-0"
             >
               <IconX size={18} />
             </button>
           </div>
 
           {detail && (
-            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E0D8] pt-2">
+            <div className="mt-1.5 sm:mt-2.5 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 border-t border-[#E2E0D8] pt-1.5 sm:pt-2">
               <span className="ml-mono-token">
-                FactLedger SHA-256: {detail.fact_ledger.evidence_hash.slice(0, 12)}…
+                <span className="hidden sm:inline">FactLedger SHA-256: </span>
+                <span className="sm:hidden">SHA: </span>
+                <span className="hidden sm:inline">
+                  {detail.fact_ledger.evidence_hash.slice(0, 12)}…
+                </span>
+                <span className="sm:hidden">
+                  {detail.fact_ledger.evidence_hash.slice(0, 8)}…
+                </span>
               </span>
               <div className="flex items-center gap-1">
                 <span className="hidden sm:inline text-[11px] text-[#78756D] mr-0.5">Экспорт:</span>

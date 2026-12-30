@@ -17,7 +17,7 @@ import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.analytics.scanner import run_analytics_scan
@@ -227,12 +227,23 @@ async def test_live_hitl_cow_isolation_version_race_idempotency_and_abstention()
             assert replay.json()["audit_entry"]["id"] == body_1["audit_entry"]["id"]
 
             async with app.state.session_factory() as check_sess:
-                audit_cnt = await check_sess.scalar(
-                    select(func.count())
-                    .select_from(AnomalyAuditLog)
-                    .where(AnomalyAuditLog.anomaly_id == uuid.UUID(clone_id))
+                audit_rows = (
+                    (
+                        await check_sess.execute(
+                            select(AnomalyAuditLog)
+                            .where(AnomalyAuditLog.anomaly_id == uuid.UUID(clone_id))
+                            .order_by(AnomalyAuditLog.created_at.asc(), AnomalyAuditLog.id.asc())
+                        )
+                    )
+                    .scalars()
+                    .all()
                 )
-                assert audit_cnt == 1
+                # Inherited base registration entry (None -> new) + HITL approval (new -> approved)
+                assert len(audit_rows) == 2
+                assert audit_rows[0].from_status is None
+                assert audit_rows[0].to_status == "new"
+                assert audit_rows[1].from_status == "new"
+                assert audit_rows[1].to_status == "approved"
 
             # 5. Concurrent version race (2 distinct Idempotency-Keys targeting version=2)
             r1, r2 = await asyncio.gather(

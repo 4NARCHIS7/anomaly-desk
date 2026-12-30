@@ -781,5 +781,14 @@ class IngestBatchResponse(StrictSchema):
     detected_anomalies: list[AnomalyListItem]
 
 
+class SandboxBatchesResponse(StrictSchema):
+    """Owner's persisted sandbox state: ingest batches, CoW anomalies, and override count."""
+
+    sandbox_id: uuid.UUID
+    override_row_count: int
+    batches: list[IngestBatchResponse]
+    detected_anomalies: list[AnomalyListItem]
+
+
 class BatchDecisionRequest(StrictSchema):
     actor: str = Field(default="sandbox_user", min_length=1, max_length=64)
