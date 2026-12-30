@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-30
+
+### Added
+- **MIT `LICENSE`** added at repository root.
+- **Zero-dependency frontend unit test suite (`frontend/tests/`, 21 tests on Node 22 `node --test`):** extracted pure SVG geometry helpers (`frontend/src/components/charts/chartMath.ts`) and added tests covering `BigInt` kopek precision & Russian formatting (`format.test.ts`), RF warehouse & domain label registries (`labels.test.ts`), swimlane overlap packing & negative-margin Waterfall bridges (`chartMath.test.ts`), and HTTP contract/headers/RU `413`/`429` error localization (`client.test.ts`); wired `npm run test` into `make frontend-check`, `.github/workflows/ci.yml`, and `Dockerfile`.
+
+### Changed
+- **Transparent Eval documentation (`README.md`):** explicitly clarified that the 34-case CI eval run (`mode: "deterministic"`, `p95 = 1–2 ms`, `$0`) validates the deterministic analytics engine and 4-gate Fail-Closed Verifier without live LLM calls, while `--live-llm` is an optional live-provider mode.
+
 ## [1.0.0] - 2026-12-30
 
 ### Added

@@ -63,7 +63,7 @@ jobs:
         run: uv run python -m eval.run
 
   frontend-check:
-    name: Frontend Typecheck, Vite Build & Bundle/Zero-CDN Gate
+    name: Frontend Typecheck, Tests, Vite Build & Bundle/Zero-CDN Gate
     runs-on: ubuntu-latest
 
     steps:
@@ -84,6 +84,10 @@ jobs:
       - name: TypeScript strict check
         working-directory: frontend
         run: npm run typecheck
+
+      - name: Frontend unit tests (node --test)
+        working-directory: frontend
+        run: npm run test
 
       - name: Vite production build
         working-directory: frontend

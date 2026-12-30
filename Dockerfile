@@ -9,7 +9,7 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
 COPY frontend/ ./
-RUN npm run typecheck && npm run build && npm run check:bundle
+RUN npm run typecheck && npm run test && npm run build && npm run check:bundle
 
 FROM python:3.12-slim AS runtime
 

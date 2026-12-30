@@ -1,6 +1,6 @@
 # Agent Handoff State
 
-- **Stage:** **v1.0.0 Live in Production** (`Stage 0–5B Complete` + `PR #1` & `PR #2` Merged + `Release v1.0.0`)
+- **Stage:** **v1.0.1 Live in Production** (`Stage 0–5B Complete` + `PR #1`, `PR #2`, `PR #3` Merged + `Release v1.0.1`)
 - **Live Demo:** `https://anomalydesk.217-30-10-236.sslip.io` (RF no-VPN, HTTP/2 + HTTP/3 Let's Encrypt TLS, strict same-origin CSP, `0` external CDNs)
 - **Branch / HEAD:** `main` synced with `origin/main` (`https://github.com/4NARCHIS7/anomaly-desk`)
 - **Working Tree:** Clean
@@ -8,7 +8,7 @@
 ## Where We Left Off
 - All 6 stages (`0`–`5B`), Mineral Ledger UI redesign + dark Telegram Night Preview, live WB/1C seller E2E test (`PR #1`), isolated VPS production deployment (`217.30.10.236`), live HTTPS browser acceptance, production hardening (`PR #2`), and **GitHub Release `v1.0.0`** are complete.
 - **Production VPS footprint (`/opt/anomalydesk`):** `db` (`37.6 MiB`) + `api` (`72.5 MiB`) + `worker` (`58.3 MiB`) = **`168.4 MiB` RAM** (cap `576 MB`), **`2.7 GB`** free disk on `/` (cap `>= 2.0 GB`), zero impact on neighboring Meeting Copilot stack, `LLM_PROVIDER=disabled` (`$0`), In-App Telegram Night Preview, `SANDBOX_MAX_PER_IP=3`.
-- **Verified gates:** `162/162` live PG 16 tests, `34/34` Eval Release Gates (`p95=1–2ms`, `$0`), `109.64 KB` gz JS+CSS (`<= 120 KB`, `0` CDN, `0` any), `alembic check` clean (`0` FLOAT), public `ghcr.io/4narchis7/anomaly-desk:latest`, live browser QA (`0` console errors, `0` 4xx/5xx, `0` external origins, `360px` clean, sandbox reset `204`).
+- **Verified gates:** `162/162` live PG 16 tests, `21/21` Node 22 frontend unit tests (`node --test`), `34/34` deterministic verifier & analytics CI gates (`no live LLM`, `p95=1–2ms`, `$0`), `109.64 KB` gz JS+CSS (`<= 120 KB`, `0` CDN, `0` any), MIT `LICENSE`, `alembic check` clean (`0` FLOAT), public `ghcr.io/4narchis7/anomaly-desk:latest`, live browser QA (`0` console errors, `0` 4xx/5xx, `0` external origins, `360px` clean, sandbox reset `204`).
 
 ## Done / Remaining Scope
 - [x] Stages 0–4 + Stage 5A (SPA + Mineral Ledger + Docker/GHCR + Russian README) + PR #1 (6 E2E seller fixes).
