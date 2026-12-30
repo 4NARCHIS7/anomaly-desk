@@ -91,7 +91,7 @@ def evaluate_circuit_breaker(
                 rule_code="EMPTY_CSV",
                 row_number=None,
                 field=None,
-                detail="CSV contains header only and zero data rows.",
+                detail="CSV содержит только заголовок и не содержит строк данных.",
             )
         )
 
@@ -107,7 +107,7 @@ def evaluate_circuit_breaker(
                         rule_code="UNKNOWN_SKU",
                         row_number=row.row_number,
                         field="sku_code",
-                        detail=f"Unknown SKU {row.sku_code!r} on row {row.row_number}.",
+                        detail=f"Неизвестный SKU {row.sku_code!r} в строке {row.row_number}.",
                     )
                 )
             continue
@@ -123,7 +123,7 @@ def evaluate_circuit_breaker(
                     rule_code="UNKNOWN_SKU",
                     row_number=row.row_number,
                     field="sku_code",
-                    detail=f"SKU {row.sku_code!r} is not registered in catalog.",
+                    detail=f"SKU {row.sku_code!r} отсутствует в каталоге.",
                 )
             )
             continue
@@ -144,7 +144,8 @@ def evaluate_circuit_breaker(
                         row_number=row.row_number,
                         field=field_name,
                         detail=(
-                            f"Negative value {int_val} in '{field_name}' on row {row.row_number}."
+                            f"Отрицательное значение {int_val} в поле «{field_name}» "
+                            f"(строка {row.row_number})."
                         ),
                     )
                 )
@@ -173,7 +174,8 @@ def evaluate_circuit_breaker(
                         row_number=row.row_number,
                         field=field_name,
                         detail=(
-                            f"Negative value {dec_val} in '{field_name}' on row {row.row_number}."
+                            f"Отрицательное значение {dec_val} в поле «{field_name}» "
+                            f"(строка {row.row_number})."
                         ),
                     )
                 )
@@ -186,8 +188,8 @@ def evaluate_circuit_breaker(
                     row_number=row.row_number,
                     field="currency",
                     detail=(
-                        f"Non-RUB currency {row.currency!r} detected on row {row.row_number}; "
-                        "import blocked to prevent FX contamination."
+                        f"Валюта {row.currency!r} не равна RUB в строке {row.row_number}: "
+                        "импорт заблокирован во избежание валютной ошибки."
                     ),
                 )
             )
@@ -201,7 +203,8 @@ def evaluate_circuit_breaker(
                         row_number=row.row_number,
                         field="vat_rate_pct",
                         detail=(
-                            f"Unsupported RF VAT rate {row.vat_rate_pct}% on row {row.row_number}."
+                            f"Недопустимая ставка НДС РФ {row.vat_rate_pct}% "
+                            f"в строке {row.row_number}."
                         ),
                     )
                 )
@@ -213,8 +216,8 @@ def evaluate_circuit_breaker(
                         row_number=row.row_number,
                         field="vat_rate_pct",
                         detail=(
-                            f"VAT dropped to 0% on taxable channel {channel_code.value!r} "
-                            f"(expected {channel_expected_vat_pct}%)."
+                            f"НДС обнулён (0%) на облагаемом канале {channel_code.value!r} "
+                            f"(ожидалось {channel_expected_vat_pct}%)."
                         ),
                     )
                 )
@@ -231,8 +234,9 @@ def evaluate_circuit_breaker(
                         row_number=row.row_number,
                         field="avg_price_rub",
                         detail=(
-                            f"Price {row.avg_price_rub} RUB is <15% of catalog base "
-                            f"{baseline.catalog_base_price_rub} RUB (possible EUR/USD/CNY as RUB)."
+                            f"Цена {row.avg_price_rub} ₽ составляет <15% от базовой цены каталога "
+                            f"{baseline.catalog_base_price_rub} ₽ "
+                            "(возможна валюта EUR/USD/CNY вместо RUB)."
                         ),
                     )
                 )
@@ -244,8 +248,8 @@ def evaluate_circuit_breaker(
                         row_number=row.row_number,
                         field="avg_price_rub",
                         detail=(
-                            f"Price {row.avg_price_rub} RUB is below unit COGS "
-                            f"{effective_unit_cogs} RUB on row {row.row_number}."
+                            f"Цена {row.avg_price_rub} ₽ ниже себестоимости "
+                            f"{effective_unit_cogs} ₽ в строке {row.row_number}."
                         ),
                     )
                 )
@@ -259,7 +263,7 @@ def evaluate_circuit_breaker(
                     rule_code="RANGE_VIOLATION",
                     row_number=row.row_number,
                     field="localization_index",
-                    detail="localization_index must be within [0, 1].",
+                    detail="Поле localization_index должно находиться в диапазоне [0, 1].",
                 )
             )
         if row.measured_volume_l is not None and row.measured_volume_l <= ZERO:
@@ -269,7 +273,7 @@ def evaluate_circuit_breaker(
                     rule_code="RANGE_VIOLATION",
                     row_number=row.row_number,
                     field="measured_volume_l",
-                    detail="measured_volume_l must be > 0.",
+                    detail="Поле measured_volume_l должно быть > 0.",
                 )
             )
 
@@ -294,8 +298,8 @@ def evaluate_circuit_breaker(
                         row_number=row.row_number,
                         field="orders_count",
                         detail=(
-                            f"Orders {row.orders_count} deviates by {pct_str} from 28d median "
-                            f"{baseline.median_orders}{promo_note}."
+                            f"Заказы ({row.orders_count} шт.) отклоняются на {pct_str} "
+                            f"от 28-дневной медианы {baseline.median_orders}{promo_note}."
                         ),
                         promo_context=promo_code,
                     )
@@ -318,8 +322,8 @@ def evaluate_circuit_breaker(
                         row_number=row.row_number,
                         field="orders_revenue_rub",
                         detail=(
-                            f"Revenue {effective_rev} RUB deviates by {pct_str} from 28d median "
-                            f"{baseline.median_revenue} RUB{promo_note}."
+                            f"Выручка {effective_rev} ₽ отклоняется на {pct_str} "
+                            f"от 28-дневной медианы {baseline.median_revenue} ₽{promo_note}."
                         ),
                         promo_context=promo_code,
                     )
@@ -337,8 +341,8 @@ def evaluate_circuit_breaker(
                         row_number=row.row_number,
                         field="avg_price_rub",
                         detail=(
-                            f"Avg price {row.avg_price_rub} RUB deviates by {pct_str} from 28d "
-                            f"median {baseline.median_avg_price} RUB{promo_note}."
+                            f"Средняя цена {row.avg_price_rub} ₽ отклоняется на {pct_str} "
+                            f"от 28-дневной медианы {baseline.median_avg_price} ₽{promo_note}."
                         ),
                         promo_context=promo_code,
                     )

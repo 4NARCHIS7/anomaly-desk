@@ -25,7 +25,7 @@ import {
   IconX,
 } from "../components/ui/Icons";
 import { Badge, InlineAlert, SegmentedControl } from "../components/ui/Primitives";
-import { formatCountdown, formatDateTimeRu, formatRub } from "../lib/format";
+import { formatCountdown, formatDateTimeRu, formatRub, pluralRu } from "../lib/format";
 import {
   CHANNEL_DOT_COLORS,
   CHANNEL_LABELS,
@@ -473,7 +473,8 @@ export function SandboxScreen({
                       overrideCount > 0 ? "text-[#0D4F55]" : "text-[#78756D]"
                     }`}
                   >
-                    {overrideCount > 0 ? `+${overrideCount}` : "0"} строк
+                    {overrideCount > 0 ? `+${overrideCount}` : "0"}{" "}
+                    {pluralRu(overrideCount, "строка", "строки", "строк")}
                   </span>
                   <span className="ml-mono-token">
                     {overrideCount > 0 ? "SQL CTE merged" : "не изменено"}

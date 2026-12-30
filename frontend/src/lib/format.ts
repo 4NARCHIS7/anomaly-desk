@@ -165,6 +165,16 @@ export function formatInt(value: number | null | undefined): string {
   return `${neg ? MINUS : ""}${groupThousands(digits)}`;
 }
 
+/** Russian plural form selector (e.g. 1 строка, 2 строки, 5 строк). */
+export function pluralRu(count: number, one: string, few: string, many: string): string {
+  const n = Math.abs(Math.trunc(count)) % 100;
+  const d = n % 10;
+  if (n >= 11 && n <= 19) return many;
+  if (d === 1) return one;
+  if (d >= 2 && d <= 4) return few;
+  return many;
+}
+
 const MONTHS_RU = [
   "янв",
   "фев",

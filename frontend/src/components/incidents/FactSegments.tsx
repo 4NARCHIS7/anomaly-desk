@@ -79,21 +79,28 @@ export function FactSegments({
               </button>
             );
           }
-          // Full untruncated quote chip
+          // Full untruncated inline quote chip (span role="button" keeps punctuation flowing!)
           return (
-            <button
+            <span
               key={`${seg.quote_id}-${idx}`}
-              type="button"
+              role="button"
+              tabIndex={0}
               data-quote-id={seg.quote_id}
               onClick={() => onSelectQuote?.(seg.quote_id)}
-              className="mx-0.5 inline border-b border-dashed border-[#9A5B13] bg-[#F6EFE2]/70 px-1 py-0 text-left text-[12px] text-[#141413] hover:bg-[#F6EFE2] cursor-pointer align-baseline"
+              onKeyDown={(ev) => {
+                if (ev.key === "Enter" || ev.key === " ") {
+                  ev.preventDefault();
+                  onSelectQuote?.(seg.quote_id);
+                }
+              }}
+              className="mx-0.5 inline border-b border-dashed border-[#9A5B13] bg-[#F6EFE2]/70 px-1 text-[12px] text-[#141413] hover:bg-[#F6EFE2] cursor-pointer [box-decoration-break:clone]"
               title={`Цитата ${seg.quote_id} (${seg.external_ref})`}
             >
               <span className="mr-1 font-mono text-[10px] font-semibold text-[#9A5B13]">
                 {seg.quote_id}
               </span>
               <span>«{seg.exact_text_ru}»</span>
-            </button>
+            </span>
           );
         })}
       </p>

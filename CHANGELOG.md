@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Mineral Ledger UI Redesign, Authentic Telegram Night Preview & 15 Visual/UX Bug Fixes (3 P0 + 9 P1 + 3 P2):**
+  - Specification (`docs/specs/ui-redesign.md`) and updated `frontend/AGENTS.md`: replaced default indigo/shadow SaaS styling with **Mineral Ledger** (`#F4F3EF` canvas, flat `#FFFFFF` sheets with 0 shadows, `#ECEAE3` insets, `gap-px` `#E2E0D8` hairlines, `#141413` ink, single petrol accent `#0D4F55`, accounting `#1F6E43`/`#B42318`/`#9A5B13`), permanently removed `#4F46E5`, `IconSparkles`, chart gradients, rainbow channel pills, and neon `bg-emerald-500`.
+  - Self-hosted font traffic reduced by **~92.5 KB** (`210 KB → 117.5 KB`): replaced `*-latin-ext-*.woff2` with micro `₽` (`U+20BD`) variable subsets (`inter-ruble-wght-normal.woff2` 1.1 KB, `jetbrains-mono-ruble-wght-normal.woff2` 1.0 KB); refactored CSS into semantic `@layer components` (`style.css` `7.73 KB gz`, total JS+CSS **108.63 KB gz** `<= 120 KB`, **0 external CDNs**).
+  - Fixed all 15 audit bugs: non-overflowing `min-h-12` header at `1024px`, `shrink-0` in `Icons.tsx`, `j`/`k`/`Enter`/`Esc`/`1`/`2`/`3` keyboard nav, `window.scrollTo(0, 0)` on tab switch, `≥ 44×44px` mobile touch targets, `inset` focus ring on bottom nav, aligned 4-cell P&L equation strip + `BigInt` **«Под риском сейчас»** anchor, `ResizeObserver` 1:1 CSS-px chart with 6 separate clickable incident swimlanes (`10px` axes on `360px`), all `6/6` flat incident rows above `1440×900` fold, true stepped SVG Waterfall bridge with connectors + `< 0` hatch (+ `360px` 100%-width stacked rails), bilateral Shapley, horizontal-scrolling SQL inside `FactLineagePopover`, untruncated `{{Q_id}}` / `INJ-01..08` / `FactLedger & Verifier` / `alembic_revision`, **authentic Telegram Night** HITL Preview (`#0E1621`/`#17212B`/`#182533`/`#243447`, zero duplicate write-token text), 2-column Sandbox CoW diff view, compact `34/34` Eval matrix, preloaded `$0` 4-gate **Test Verifier**, responsive `grid-cols-2 sm:grid-cols-5` Outbox, and terminal HMAC log.
+  - Localized the 4 remaining English user-facing backend messages (`backend/app/ingest/circuit_breaker.py`, `backend/app/seed/rf_dataset.py`, `backend/app/integrations/webhooks.py`, `backend/app/ai/verifier.py`) with zero DB schema or OpenAPI contract drift; verified across `1440×900`, `1024×768`, and true `360×800` with refreshed `docs/screenshots/`.
+
 ### Added
 - **Stage 5 (Part A) — 3-Screen React/TS Control Center SPA, Multi-Stage Docker/GHCR, Caddy VPS Kit & Live Browser Acceptance:**
   - Approved specification (`docs/specs/stage-5.md`) and hierarchical `frontend/AGENTS.md` constitution.

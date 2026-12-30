@@ -9,28 +9,30 @@
 
 ## 30-Second Visual Tour
 
-### 1. Executive P&L Control Center & Profit Anomaly Timeline (1440px)
-4 classic P&L facade rows separating **COGS** from **channel, ad, and tax costs**, accounting contour badge (`Оперативно` / `Подтверждено отчётом` / `Смешанно` with open 14–21d buyout cohort share), RF promo bands (`11.11`, Black Friday), and clickable anomaly markers.
+### 1. Mineral Ledger P&L Control Center & Swimlane Anomaly Timeline (1440px)
+Swiss-ledger flat design (`#F4F3EF` mineral paper, 0 shadows, petrol `#0D4F55` accent, `Inter tabular-nums` for `₽`): unified 4-cell P&L equation strip (`Выручка − COGS − Расходы = Чистая прибыль`) + `BigInt` **«Под риском сейчас»** anchor, accounting contour badge (`daily_ops` vs `weekly_settlement`), `ResizeObserver` 1:1 CSS-px chart with separate clickable swimlanes for all 6 incidents, and all 6 incident rows visible above the `1440×900` fold (`j`/`k`/`Enter`/`1`/`2`/`3` keyboard navigation).
 
-![AnomalyDesk Incidents & P&L Overview](docs/screenshots/01_incidents_desktop.png)
+![AnomalyDesk Mineral Ledger Incidents & P&L Overview](docs/screenshots/01_incidents_desktop.png)
 
-### 2. Investigation Drawer: Additive Waterfall, Shapley & Clickable `{{F_id}}` Lineage
-Clicking any `{{F_id}}` chip opens its exact `Decimal` value, deterministic formula, SQL filter, and aggregated `row_count`. Paired with `Q_id` exact-substring review citations, `E_id` `ops_events` timeline, 4-step Audit Trail, CSV/XLSX/MD export, and **In-App Telegram Preview** wired directly to the PostgreSQL ACID HITL state machine.
+### 2. Investigation Drawer: Stepped SVG Waterfall, `{{F_id}}` SQL Lineage & Authentic Telegram Night HITL
+Clicking any underlined `{{F_id}}` chip opens its exact `Decimal` value, formula, horizontally scrollable SQL filter, and `row_count`. Includes a true stepped cumulative SVG **Waterfall** with dashed vertical connectors and hatched `< 0` territory, bilateral **3-factor Shapley**, untruncated `{{Q_id}}` review quotes, `E_id` `ops_events`, 4-step Audit Trail, CSV/XLSX/MD export, and an **authentic Telegram Night** HITL Preview wired directly to PostgreSQL ACID state transitions.
 
 ![Investigation Drawer with FactLedger Lineage Popover](docs/screenshots/02_drawer_fact_chip_desktop.png)
+![Stepped SVG Waterfall and 3-Factor Shapley](docs/screenshots/06_drawer_waterfall_shapley.png)
+![Authentic Telegram Night HITL Preview and 4-Step Audit Trail](docs/screenshots/07_drawer_telegram_night.png)
 
-### 3. Copy-on-Write Sandbox & 2-Tier CSV Circuit Breaker
-Lazy visitor sandbox (0 DB writes while browsing), 4 one-click RF anomaly simulations, raw-byte CSV streaming (`UTF-8` / `UTF-8 BOM` / `Windows-1251`), `hard_blocked` protection (`price < COGS`), and promo-aware `soft_quarantine` (`11.11`) with manual Confirm/Reject.
+### 3. Copy-on-Write Sandbox Diff & 2-Tier CSV Circuit Breaker
+2-column `5/7` layout with compact 1-click RF anomaly scenarios, lazy visitor sandbox (0 DB writes on browse), visual **CoW Diff («База 90 дн. ↔ Дельта песочницы»)**, raw-byte CSV streaming (`UTF-8` / `UTF-8 BOM` / `Windows-1251`), localized Russian `hard_blocked` (`PRICE_BELOW_COGS`) and promo-aware `soft_quarantine` (`11.11`) with Confirm/Reject.
 
 ![Copy-on-Write Sandbox and 2-Tier CSV Circuit Breaker](docs/screenshots/03_sandbox_csv_desktop.png)
 
-### 4. CI Eval Gates, Live `$0` Fail-Closed Verifier & HMAC Webhook Inspector
-Built-in observability over the 34-case CI Eval benchmark (including 8 prompt-injection refusal traces), interactive `$0` Verifier playground, Alembic/Worker runtime health, and zero-SSRF HMAC-SHA256 Webhook Inspector (`normal` / `fail_500` / `timeout`, Circuit Breaker `OPEN`/`CLOSED`, and DLQ Replay).
+### 4. CI Eval Matrix (34/34), Preloaded `$0` 4-Gate Verifier & Terminal HMAC Inspector
+Compact `34/34 PASS` release-gate matrix with full untruncated `INJ-01..08` refusal traces, **preloaded `$0` Test Verifier** with 4-gate funnel, Alembic/Worker runtime status, and dark terminal **HMAC-SHA256 Webhook Inspector** (`normal` / `fail_500` / `timeout`, Circuit Breaker `OPEN`/`CLOSED`, and DLQ Replay).
 
-![Eval, Live $0 Test Verifier, Runtime and Webhook Inspector](docs/screenshots/04_eval_runtime_desktop.png)
+![Eval Matrix and Preloaded $0 Test Verifier](docs/screenshots/04_eval_runtime_desktop.png)
 
-### 5. Native 360px Mobile Experience (Zero Horizontal Overflow, Zero External CDNs)
-Strictly 3 screens via sticky mobile navigation, card layout, bottom-sheet investigation drawer, self-hosted Cyrillic+Latin `.woff2` (`Inter` + `JetBrains Mono` with `₽` glyph), and **106.88 KB gzip** total JS+CSS bundle (≤ 120 KB CI gate).
+### 5. Laptop `1024px` & True `360px` Mobile Experience (Zero Horizontal Overflow, Zero External CDNs)
+Single-row non-overflowing `min-h-12` header at `1024px`, 1:1 CSS-px SVG chart axes (`10px`) and 100%-width stacked Waterfall rails at `360px`, `≥ 44×44px` touch targets, self-hosted `.woff2` fonts with micro `₽` subset (**117.5 KB** total, `-92.5 KB`), and **108.63 KB gzip** total JS+CSS bundle (≤ 120 KB CI gate).
 
 <img src="docs/screenshots/05_mobile_360.png" alt="AnomalyDesk Mobile 360px Layout" width="320" />
 
@@ -40,7 +42,7 @@ Strictly 3 screens via sticky mobile navigation, card layout, bottom-sheet inves
 
 ```mermaid
 flowchart LR
-    UI["React 19 + TS SPA (106.88 KB gzip, 0 CDN, Inline SVG)"] -->|"REST + SSE (/api/v1/*)"| API["FastAPI + Uvicorn (192m RAM, OpenAPI -> TS)"]
+    UI["React 19 + TS SPA (108.63 KB gzip, 0 CDN, Inline SVG)"] -->|"REST + SSE (/api/v1/*)"| API["FastAPI + Uvicorn (192m RAM, OpenAPI -> TS)"]
     API -->|"CoW CTE + NUMERIC(14,2) + ACID HITL"| PG["PostgreSQL 16 (256m RAM, 16 tables, Alembic 0003)"]
     API -->|"1 shared LISTEN conn"| PG
     PG -->|"FOR UPDATE SKIP LOCKED"| WORKER["asyncio OutboxWorker (128m RAM, zero Redis/Celery)"]

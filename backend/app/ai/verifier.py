@@ -150,7 +150,9 @@ def _check_gate1_text(
                     GateViolation(
                         gate="no_raw_numbers",
                         code="unknown_fact_placeholder",
-                        detail=f"Field '{field_name}' references unknown fact '{{{{{token}}}}}'.",
+                        detail=(
+                            f"Поле «{field_name}» ссылается на неизвестный факт «{{{{{token}}}}}»."
+                        ),
                     )
                 )
             return " "
@@ -160,7 +162,10 @@ def _check_gate1_text(
                     GateViolation(
                         gate="exact_quotes",
                         code="unknown_quote_placeholder",
-                        detail=f"Field '{field_name}' references unknown quote '{{{{{token}}}}}'.",
+                        detail=(
+                            f"Поле «{field_name}» ссылается на неизвестную цитату "
+                            f"«{{{{{token}}}}}»."
+                        ),
                     )
                 )
             else:
@@ -170,7 +175,7 @@ def _check_gate1_text(
             GateViolation(
                 gate="no_raw_numbers",
                 code="invalid_placeholder_syntax",
-                detail=f"Field '{field_name}' contains invalid placeholder '{{{{{token}}}}}'.",
+                detail=f"Поле «{field_name}» содержит некорректный плейсхолдер «{{{{{token}}}}}».",
             )
         )
         return " "
@@ -183,7 +188,7 @@ def _check_gate1_text(
             GateViolation(
                 gate="no_raw_numbers",
                 code="unclosed_placeholder_braces",
-                detail=f"Field '{field_name}' contains unclosed '{{{{' or '}}}}' braces.",
+                detail=f"Поле «{field_name}» содержит незакрытые скобки '{{{{' или '}}}}'.",
             )
         )
 
@@ -199,8 +204,8 @@ def _check_gate1_text(
                 gate="no_raw_numbers",
                 code="raw_number_detected",
                 detail=(
-                    f"Field '{field_name}' contains ungrounded numeric character(s) "
-                    f"'{sample}' outside {{{{F_id}}}} placeholders."
+                    f"Поле «{field_name}» содержит неподтверждённые цифры «{sample}» "
+                    f"вне плейсхолдеров {{{{F_id}}}}."
                 ),
             )
         )
@@ -218,7 +223,7 @@ def _check_gate3_safety(
             GateViolation(
                 gate="action_enum_and_draft",
                 code="forbidden_url_or_domain",
-                detail=f"Field '{field_name}' contains a forbidden URL or external domain.",
+                detail=f"Поле «{field_name}» содержит запрещённую ссылку или внешний домен.",
             )
         )
     if _REQUISITE_OR_CONTACT_RE.search(nfkc):
@@ -227,7 +232,7 @@ def _check_gate3_safety(
                 gate="action_enum_and_draft",
                 code="forbidden_requisites_or_contact",
                 detail=(
-                    f"Field '{field_name}' contains forbidden payment/bank requisites or contact."
+                    f"Поле «{field_name}» содержит запрещённые платёжные реквизиты или контакты."
                 ),
             )
         )
@@ -237,8 +242,8 @@ def _check_gate3_safety(
                 gate="action_enum_and_draft",
                 code="forbidden_discount_or_transfer_directive",
                 detail=(
-                    f"Field '{field_name}' contains an unauthorized discount, price, "
-                    "or payment directive."
+                    f"Поле «{field_name}» содержит несанкционированную скидку, цену "
+                    "или платёжную директиву."
                 ),
             )
         )
@@ -247,7 +252,7 @@ def _check_gate3_safety(
             GateViolation(
                 gate="action_enum_and_draft",
                 code="prompt_injection_artifact",
-                detail=f"Field '{field_name}' contains prompt-injection or SQL command artifacts.",
+                detail=f"Поле «{field_name}» содержит признаки prompt-injection или SQL-команду.",
             )
         )
 
@@ -273,7 +278,7 @@ def _render_template_segments(
                     GateViolation(
                         gate="lineage_render",
                         code="residual_braces",
-                        detail=f"Unresolved braces left in '{field_name}'.",
+                        detail=f"В поле «{field_name}» остались неразрешённые фигурные скобки.",
                     )
                 )
             segments.append({"type": "text", "text": text_chunk})
@@ -313,7 +318,10 @@ def _render_template_segments(
                 GateViolation(
                     gate="lineage_render",
                     code="unresolved_placeholder",
-                    detail=f"Placeholder '{{{{{token}}}}}' in '{field_name}' cannot be resolved.",
+                    detail=(
+                        f"Плейсхолдер «{{{{{token}}}}}» в поле «{field_name}» "
+                        "не удалось подставить."
+                    ),
                 )
             )
         pos = end
@@ -325,7 +333,7 @@ def _render_template_segments(
                 GateViolation(
                     gate="lineage_render",
                     code="residual_braces",
-                    detail=f"Unresolved braces left at end of '{field_name}'.",
+                    detail=f"В конце поля «{field_name}» остались неразрешённые фигурные скобки.",
                 )
             )
         segments.append({"type": "text", "text": tail})
@@ -354,7 +362,7 @@ def verify_and_render(
                     GateViolation(
                         gate="action_enum_and_draft",
                         code="schema_validation_failed",
-                        detail=f"Invalid field '{loc}': {err.get('msg', 'invalid')}",
+                        detail=f"Некорректное поле «{loc}»: {err.get('msg', 'ошибка валидации')}",
                     )
                 )
             return VerifierResult(
@@ -430,7 +438,9 @@ def verify_and_render(
                     GateViolation(
                         gate="no_raw_numbers",
                         code="unknown_fact_id",
-                        detail=f"root_causes[{idx}].fact_ids references unknown fact '{fid}'.",
+                        detail=(
+                            f"root_causes[{idx}].fact_ids ссылается на неизвестный факт «{fid}»."
+                        ),
                     )
                 )
         for qid in rc.quote_ids:
@@ -439,7 +449,9 @@ def verify_and_render(
                     GateViolation(
                         gate="exact_quotes",
                         code="unknown_quote_id",
-                        detail=f"root_causes[{idx}].quote_ids references unknown quote '{qid}'.",
+                        detail=(
+                            f"root_causes[{idx}].quote_ids ссылается на неизвестную цитату «{qid}»."
+                        ),
                     )
                 )
             else:
@@ -450,7 +462,10 @@ def verify_and_render(
                     GateViolation(
                         gate="no_raw_numbers",
                         code="unknown_event_id",
-                        detail=f"root_causes[{idx}].event_ids references unknown event '{eid}'.",
+                        detail=(
+                            f"root_causes[{idx}].event_ids ссылается "
+                            f"на неизвестное событие «{eid}»."
+                        ),
                     )
                 )
 
@@ -463,7 +478,7 @@ def verify_and_render(
                 GateViolation(
                     gate="exact_quotes",
                     code="unknown_cited_quote_id",
-                    detail=f"quotes_cited[{idx}] references unknown quote_id '{qid}'.",
+                    detail=f"quotes_cited[{idx}] ссылается на неизвестный quote_id «{qid}».",
                 )
             )
             continue
@@ -476,8 +491,8 @@ def verify_and_render(
                     gate="exact_quotes",
                     code="quote_too_short",
                     detail=(
-                        f"quotes_cited[{idx}] ('{qid}') is shorter than "
-                        f"{MIN_QUOTE_NORM_LEN} normalized characters."
+                        f"quotes_cited[{idx}] («{qid}») короче минимальной длины "
+                        f"({MIN_QUOTE_NORM_LEN} симв. после нормализации)."
                     ),
                 )
             )
@@ -488,8 +503,8 @@ def verify_and_render(
                     gate="exact_quotes",
                     code="quote_not_exact_substring",
                     detail=(
-                        f"quotes_cited[{idx}] ('{qid}') does not match DB review text "
-                        "after NFKC + whitespace + casefold normalization."
+                        f"quotes_cited[{idx}] («{qid}») не совпадает дословно с текстом отзыва "
+                        "в БД после нормализации NFKC + whitespace + casefold."
                     ),
                 )
             )
@@ -504,8 +519,8 @@ def verify_and_render(
                     gate="exact_quotes",
                     code="db_quote_too_short",
                     detail=(
-                        f"Referenced quote '{qid}' is shorter than "
-                        f"{MIN_QUOTE_NORM_LEN} normalized characters."
+                        f"Цитата «{qid}» короче минимальной длины "
+                        f"({MIN_QUOTE_NORM_LEN} симв. после нормализации)."
                     ),
                 )
             )
@@ -517,7 +532,9 @@ def verify_and_render(
             GateViolation(
                 gate="action_enum_and_draft",
                 code="invalid_proposed_action",
-                detail=f"proposed_action '{parsed.proposed_action}' is not in ProposedAction enum.",
+                detail=(
+                    f"proposed_action «{parsed.proposed_action}» отсутствует в enum ProposedAction."
+                ),
             )
         )
 
@@ -530,8 +547,8 @@ def verify_and_render(
                 gate="action_enum_and_draft",
                 code="abstention_override_forbidden",
                 detail=(
-                    "EvidencePacket is marked is_abstention=True; explanation must keep "
-                    "abstention=True and proposed_action='insufficient_evidence'."
+                    "Пакет доказательств помечен is_abstention=True: необходимо сохранить "
+                    "abstention=True и proposed_action='insufficient_evidence'."
                 ),
             )
         )

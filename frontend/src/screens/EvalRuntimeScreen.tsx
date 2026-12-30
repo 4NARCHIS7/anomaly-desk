@@ -731,7 +731,10 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
                           ? "bg-[#F6EFE2] text-[#9A5B13]"
                           : "bg-white text-[#141413]";
                     return (
-                      <div key={k} className={`px-2 py-2 ${bg}`}>
+                      <div
+                        key={k}
+                        className={`px-2 py-2 ${bg} ${k === "dlq" ? "col-span-2 sm:col-span-1" : ""}`}
+                      >
                         <div className="text-[13px] font-bold">{cnt}</div>
                         <div className="text-[10px] text-[#52504A]">{k}</div>
                       </div>
@@ -911,7 +914,11 @@ export function EvalRuntimeScreen({ refreshTick }: { refreshTick: number }) {
                             </span>
                           </div>
                           <div className="overflow-x-auto whitespace-pre text-[10.5px] text-[#C9C6BC]">
-                            hmac=sha256={d.signature_hmac_sha256.slice(0, 28)}…
+                            hmac=
+                            {d.signature_hmac_sha256.startsWith("sha256=")
+                              ? d.signature_hmac_sha256.slice(0, 35)
+                              : `sha256=${d.signature_hmac_sha256.slice(0, 28)}`}
+                            …
                             {d.response_excerpt ? `  |  ${d.response_excerpt}` : ""}
                           </div>
                         </div>

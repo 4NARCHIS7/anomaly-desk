@@ -1563,7 +1563,7 @@ async def seed_database(session: AsyncSession) -> SeedSummary:
                     action_enum=item["proposed_action"],
                     actor="seed_generator",
                     actor_channel=ActorChannel.SYSTEM.value,
-                    reason="Initial 90-day RF seed incident registration.",
+                    reason="Первичная регистрация инцидента (90-дневный сид РФ).",
                     metadata_json={"incident_key": item["incident_key"]},
                 )
             )

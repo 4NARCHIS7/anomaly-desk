@@ -267,7 +267,7 @@ async def deliver_webhook_job(
                 signature_hmac_sha256=signature,
                 request_payload=payload,
                 http_status=500,
-                response_excerpt='{"ok":false,"error":"Simulated HTTP 500 from inspector sink"}',
+                response_excerpt='{"ok":false,"error":"Симуляция HTTP 500 от локального sink"}',
                 attempt_number=attempt_num,
                 status=WebhookDeliveryStatus.FAILED.value,
                 created_at=current_time,
@@ -287,7 +287,7 @@ async def deliver_webhook_job(
                     },
                 )
             await session.commit()
-            raise RetryableJobError("Simulated HTTP 500 from inspector sink.")
+            raise RetryableJobError("Симуляция HTTP 500 от локального sink.")
 
         # sim_mode == WebhookInspectorMode.TIMEOUT
         delivery = WebhookDelivery(
@@ -301,7 +301,7 @@ async def deliver_webhook_job(
             signature_hmac_sha256=signature,
             request_payload=payload,
             http_status=None,
-            response_excerpt="Simulated inspector sink timeout (5.0s).",
+            response_excerpt="Симуляция таймаута локального sink (5,0 сек).",
             attempt_number=attempt_num,
             status=WebhookDeliveryStatus.FAILED.value,
             created_at=current_time,
@@ -321,7 +321,7 @@ async def deliver_webhook_job(
                 },
             )
         await session.commit()
-        raise RetryableJobError("Simulated inspector sink timeout.")
+        raise RetryableJobError("Симуляция таймаута локального sink.")
 
     if target_mode_raw != WebhookTargetMode.ALLOWLISTED_HOST.value:
         raise WebhookSecurityError(f"Unsupported webhook target_mode: {target_mode_raw!r}.")
