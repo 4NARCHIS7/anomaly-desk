@@ -2,6 +2,12 @@
 
 [![CI](https://github.com/4NARCHIS7/anomaly-desk/actions/workflows/ci.yml/badge.svg)](https://github.com/4NARCHIS7/anomaly-desk/actions/workflows/ci.yml)
 [![GHCR Release](https://github.com/4NARCHIS7/anomaly-desk/actions/workflows/release.yml/badge.svg)](https://github.com/4NARCHIS7/anomaly-desk/actions/workflows/release.yml)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-HTTPS%20%28%D0%A0%D0%A4%20%D0%B1%D0%B5%D0%B7%20VPN%29-0D4F55)](https://anomalydesk.217-30-10-236.sslip.io)
+
+> **Живое демо (без регистрации, работает в РФ без VPN, `0` внешних CDN):**
+> **https://anomalydesk.217-30-10-236.sslip.io**
+>
+> *По умолчанию публичное демо работает в `$0`-режиме (предпрогретый кэш + детерминированный движок + живой `$0` Test Verifier + встроенный Telegram Night Preview); подключение DeepSeek / OpenRouter и отдельного Telegram-бота — через `.env`.*
 
 **AnomalyDesk** (`anomaly-desk`) — оригинальный full-stack продукт с нуля: операционный пульт контроля маржинальности, детерминированного расследования аномалий и ручного согласования действий (**HITL**) для российских селлеров (**Wildberries**, **Ozon**) и оптовой **B2B-торговли (1С / МойСклад)**.
 
@@ -49,7 +55,7 @@
 ![Матрица Eval 34/34 и живой Test Verifier](docs/screenshots/04_eval_runtime_desktop.png)
 
 ### 5. Мобильная версия `360px` (РФ без VPN, `0` внешних CDN)
-Жёстко 3 экрана с липкой нижней навигацией, карточки и bottom-sheet без горизонтального скролла, тач-цели `≥ 44×44px`, локальные `.woff2` шрифты с микро-сабсетом `₽` (**117,5 КБ** суммарно), итоговый JS+CSS бандл — **`108,63 КБ` gzip** (при CI-гейте `≤ 120 КБ`).
+Жёстко 3 экрана с липкой нижней навигацией, карточки и bottom-sheet без горизонтального скролла, тач-цели `≥ 44×44px`, локальные `.woff2` шрифты с микро-сабсетом `₽` (**117,5 КБ** суммарно), итоговый JS+CSS бандл — **`109,64 КБ` gzip** (при CI-гейте `≤ 120 КБ`).
 
 <img src="docs/screenshots/05_mobile_360.png" alt="Мобильная версия AnomalyDesk 360px" width="320" />
 
@@ -59,7 +65,7 @@
 
 ```mermaid
 flowchart LR
-    UI["React 19 + TS SPA (108.63 КБ gz, 0 CDN, Inline SVG)"] -->|"REST + SSE (/api/v1/*)"| API["FastAPI + Uvicorn (192m RAM, OpenAPI -> TS)"]
+    UI["React 19 + TS SPA (109.64 КБ gz, 0 CDN, Inline SVG)"] -->|"REST + SSE (/api/v1/*)"| API["FastAPI + Uvicorn (192m RAM, OpenAPI -> TS)"]
     API -->|"CoW CTE + NUMERIC(14,2) + ACID HITL"| PG["PostgreSQL 16 (256m RAM, 16 таблиц, Alembic 0003)"]
     API -->|"1 общее LISTEN-соединение"| PG
     PG -->|"FOR UPDATE SKIP LOCKED"| WORKER["asyncio OutboxWorker (128m RAM, без Redis/Celery)"]
@@ -154,7 +160,7 @@ make worker
 
 ### 3. Прогнать все гейты качества, безопасности и Eval
 ```bash
-RUN_LIVE_DB_TESTS=1 make check   # ruff check, ruff format, mypy --strict, 159 pytest (unit + live PG 16)
+RUN_LIVE_DB_TESTS=1 make check   # ruff check, ruff format, mypy --strict, 162 pytest (unit + live PG 16)
 make eval                        # 34-кейсовый Eval-бенчмарк (8 Release Gates)
 uv run alembic check             # 0 дрейфа схемы БД
 make frontend-check              # tsc --noEmit, vite build, <= 120 КБ gzip и 0 внешних CDN

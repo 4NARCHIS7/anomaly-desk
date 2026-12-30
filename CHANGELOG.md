@@ -5,7 +5,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-30
+
+### Added
+- **Stage 5 (Part B) — Live Production VPS Deployment (`https://anomalydesk.217-30-10-236.sslip.io`) & Release `v1.0.0`:**
+  - Deployed isolated `anomalydesk-prod` stack (`db` + `api` + `worker`, public `ghcr.io/4narchis7/anomaly-desk:latest`, `LLM_PROVIDER=disabled`, In-App Telegram Night Preview, `SANDBOX_MAX_PER_IP=3`) on VPS `217.30.10.236` with zero impact on neighboring services: **168.4 MiB** combined RAM (`≤ 576 MB` cap), **2.7 GB** free disk remaining (`≥ 2.0 GB` cap), HTTP/2 + HTTP/3 Let's Encrypt HTTPS, strict same-origin CSP, and `?sandbox_token=` scrubbing.
+  - Completed live production browser acceptance against `https://anomalydesk.217-30-10-236.sslip.io` (0 console errors, 0 HTTP 4xx/5xx, 0 external CDN/third-party origins across all 30 requests, 0 horizontal overflow on `360px`, full CoW simulation, CSV `soft_quarantine` & `hard_blocked`, live SSE + Telegram Night HITL, `$0` Test Verifier, Webhook Inspector HMAC deliveries, and clean `DELETE /api/v1/sandboxes/current` → `204` reset).
+  - Published live demo link in `README.md` and GitHub repository homepage, plus **PR #2** & **GitHub Release `v1.0.0`**.
+
 ### Fixed
+- **Production Operations Hardening (PR #2):**
+  - Fixed Caddy v2 `format filter` query scrubbing directive in `deploy/Caddyfile.anomalydesk` (`delete sandbox_token` instead of `sandbox_token DELETE`, verified against `caddy validate`).
+  - Added real PostgreSQL `worker_heartbeat` `healthcheck` for `worker` in `docker-compose.prod.yml` so `anomalydesk-prod-worker` reports `healthy` instead of inheriting the API HTTP `:8000` healthcheck from `Dockerfile`.
+  - Updated `deploy/VPS_DEPLOY.md` `init` invocation to pass `-T` (`run --rm -T init`) for non-interactive SSH automation safety.
 - **PR #1 (`fix/e2e-seller-polish`) — 6 Live E2E Seller UX & Logic Fixes (0 new deps, 0 DB migrations):**
   - **CoW Overview Dedup & Clone Audit Trail Inheritance:** `GET /api/v1/overview` now runs `merge_cow_anomalies()` over base + sandbox rows by `incident_key` (chart legend, `top_bleeders`, and `active_anomalies_count` match the incident feed); `_ensure_cow_sandbox_target()` in `backend/app/hitl/service.py` inherits the base incident's registration audit entry (`Регистрация → Новый`) onto CoW clones with original timestamps and zero duplication on idempotent replays.
   - **Sandbox Persistence & Immediate CSV Anomalies:** added owner-scoped `GET /api/v1/sandboxes/batches` returning persisted `ingest_batches`, current CoW `detected_anomalies`, and `override_row_count`, regenerated `frontend/src/api/schema.d.ts`, wired `SandboxScreen` to hydrate on mount (preserving batch log across tab switches and showing CSV-detected anomalies immediately in `CoW-дифф`), and synced header incident count badge immediately across CSV/simulation/HITL/reset mutations.

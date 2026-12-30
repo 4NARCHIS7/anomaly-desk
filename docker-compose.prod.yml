@@ -93,6 +93,16 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import os, sys, psycopg; conn = psycopg.connect(os.environ['DATABASE_URL'].replace('+psycopg', ''), connect_timeout=3); row = conn.execute(\"SELECT 1 FROM runtime_circuit_breakers WHERE target_key = 'worker_heartbeat' AND last_heartbeat_at > now() - interval '60 seconds'\").fetchone(); conn.close(); sys.exit(0 if row else 1)"
+      interval: 20s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
     networks:
       - anomalydesk-prod-net
 
