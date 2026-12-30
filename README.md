@@ -3,6 +3,7 @@
 [![CI](https://github.com/4NARCHIS7/anomaly-desk/actions/workflows/ci.yml/badge.svg)](https://github.com/4NARCHIS7/anomaly-desk/actions/workflows/ci.yml)
 [![GHCR Release](https://github.com/4NARCHIS7/anomaly-desk/actions/workflows/release.yml/badge.svg)](https://github.com/4NARCHIS7/anomaly-desk/actions/workflows/release.yml)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-HTTPS%20%28%D0%A0%D0%A4%20%D0%B1%D0%B5%D0%B7%20VPN%29-0D4F55)](https://anomalydesk.217-30-10-236.sslip.io)
+[![License: MIT](https://img.shields.io/badge/License-MIT-141413.svg)](LICENSE)
 
 > **Живое демо (без регистрации, работает в РФ без VPN, `0` внешних CDN):**
 > **https://anomalydesk.217-30-10-236.sslip.io**
@@ -88,9 +89,9 @@ flowchart LR
 
 ---
 
-## CI Eval Release Gates (34 кейса · `$0` детерминированно)
+## CI Eval Release Gates (34 кейса · детерминированный harness без вызова живой LLM)
 
-Автоматически прогоняется в `.github/workflows/ci.yml` (`make eval` → [eval/latest_report.json](eval/latest_report.json)):
+Автоматически прогоняется в `.github/workflows/ci.yml` (`make eval` → [eval/latest_report.json](eval/latest_report.json), `mode: "deterministic"`, `$0`): проверяет **детерминированный аналитический движок** (инварианты, MAD/DOW, CSV Circuit Breaker, баланс Waterfall/Shapley) и **серверный 4-гейтовый Fail-Closed Verifier** на эталонных и adversarial-ответах **без вызова живой LLM** (поэтому `p95 = 1–2 мс`). Для проверки на живой LLM (DeepSeek / OpenRouter) предусмотрен опциональный режим `uv run python -m eval.run --live-llm`.
 
 | Гейт качества (Release Gate) | Факт | Порог | Статус |
 |---|---|---|---|
@@ -161,9 +162,9 @@ make worker
 ### 3. Прогнать все гейты качества, безопасности и Eval
 ```bash
 RUN_LIVE_DB_TESTS=1 make check   # ruff check, ruff format, mypy --strict, 162 pytest (unit + live PG 16)
-make eval                        # 34-кейсовый Eval-бенчмарк (8 Release Gates)
+make eval                        # 34-кейсовый детерминированный eval harness (8 Release Gates, без живой LLM)
 uv run alembic check             # 0 дрейфа схемы БД
-make frontend-check              # tsc --noEmit, vite build, <= 120 КБ gzip и 0 внешних CDN
+make frontend-check              # tsc --noEmit, 21 node --test юнит-тест, vite build, <= 120 КБ gzip и 0 CDN
 ```
 
 ---
