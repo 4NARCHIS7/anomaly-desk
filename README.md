@@ -1,152 +1,171 @@
-# AnomalyDesk — FinOps & HITL Control Center for RF E-commerce & B2B
+# AnomalyDesk — пульт контроля прибыли, расследования аномалий и безопасного HITL для WB, Ozon и B2B (1С)
 
-**AnomalyDesk** (`anomaly-desk`) is a full-stack business metrics control center, deterministic anomaly investigation engine, and safe Human-in-the-Loop (HITL) approval plane built for Russian marketplaces (**Wildberries**, **Ozon**) and **B2B-Опт (1С)**.
+[![CI](https://github.com/4NARCHIS7/anomaly-desk/actions/workflows/ci.yml/badge.svg)](https://github.com/4NARCHIS7/anomaly-desk/actions/workflows/ci.yml)
+[![GHCR Release](https://github.com/4NARCHIS7/anomaly-desk/actions/workflows/release.yml/badge.svg)](https://github.com/4NARCHIS7/anomaly-desk/actions/workflows/release.yml)
 
-> **Core Engineering Principle — 0% LLM on Numbers:**
-> Every ₽ total, margin, P&L Waterfall, 3-factor Shapley attribution, MAD/DOW anomaly score, and 6 RF business invariants run **100% deterministically in PostgreSQL 16 (`NUMERIC(14,2)`) + Python (`Decimal`)**. The LLM never computes numbers, never receives write/SQL tools, and passes a **4-gate Fail-Closed `{{F_id}}` / `{{Q_id}}` Verifier** with honest **`Abstention`** (*«Причина не подтверждена данными»*).
+**AnomalyDesk** (`anomaly-desk`) — оригинальный full-stack продукт с нуля: операционный пульт контроля маржинальности, детерминированного расследования аномалий и ручного согласования действий (**HITL**) для российских селлеров (**Wildberries**, **Ozon**) и оптовой **B2B-торговли (1С / МойСклад)**.
 
----
-
-## 30-Second Visual Tour
-
-### 1. Mineral Ledger P&L Control Center & Swimlane Anomaly Timeline (1440px)
-Swiss-ledger flat design (`#F4F3EF` mineral paper, 0 shadows, petrol `#0D4F55` accent, `Inter tabular-nums` for `₽`): unified 4-cell P&L equation strip (`Выручка − COGS − Расходы = Чистая прибыль`) + `BigInt` **«Под риском сейчас»** anchor, accounting contour badge (`daily_ops` vs `weekly_settlement`), `ResizeObserver` 1:1 CSS-px chart with separate clickable swimlanes for all 6 incidents, and all 6 incident rows visible above the `1440×900` fold (`j`/`k`/`Enter`/`1`/`2`/`3` keyboard navigation).
-
-![AnomalyDesk Mineral Ledger Incidents & P&L Overview](docs/screenshots/01_incidents_desktop.png)
-
-### 2. Investigation Drawer: Stepped SVG Waterfall, `{{F_id}}` SQL Lineage & Authentic Telegram Night HITL
-Clicking any underlined `{{F_id}}` chip opens its exact `Decimal` value, formula, horizontally scrollable SQL filter, and `row_count`. Includes a true stepped cumulative SVG **Waterfall** with dashed vertical connectors and hatched `< 0` territory, bilateral **3-factor Shapley**, untruncated `{{Q_id}}` review quotes, `E_id` `ops_events`, 4-step Audit Trail, CSV/XLSX/MD export, and an **authentic Telegram Night** HITL Preview wired directly to PostgreSQL ACID state transitions.
-
-![Investigation Drawer with FactLedger Lineage Popover](docs/screenshots/02_drawer_fact_chip_desktop.png)
-![Stepped SVG Waterfall and 3-Factor Shapley](docs/screenshots/06_drawer_waterfall_shapley.png)
-![Authentic Telegram Night HITL Preview and 4-Step Audit Trail](docs/screenshots/07_drawer_telegram_night.png)
-
-### 3. Copy-on-Write Sandbox Diff & 2-Tier CSV Circuit Breaker
-2-column `5/7` layout with compact 1-click RF anomaly scenarios, lazy visitor sandbox (0 DB writes on browse), visual **CoW Diff («База 90 дн. ↔ Дельта песочницы»)**, raw-byte CSV streaming (`UTF-8` / `UTF-8 BOM` / `Windows-1251`), localized Russian `hard_blocked` (`PRICE_BELOW_COGS`) and promo-aware `soft_quarantine` (`11.11`) with Confirm/Reject.
-
-![Copy-on-Write Sandbox and 2-Tier CSV Circuit Breaker](docs/screenshots/03_sandbox_csv_desktop.png)
-
-### 4. CI Eval Matrix (34/34), Preloaded `$0` 4-Gate Verifier & Terminal HMAC Inspector
-Compact `34/34 PASS` release-gate matrix with full untruncated `INJ-01..08` refusal traces, **preloaded `$0` Test Verifier** with 4-gate funnel, Alembic/Worker runtime status, and dark terminal **HMAC-SHA256 Webhook Inspector** (`normal` / `fail_500` / `timeout`, Circuit Breaker `OPEN`/`CLOSED`, and DLQ Replay).
-
-![Eval Matrix and Preloaded $0 Test Verifier](docs/screenshots/04_eval_runtime_desktop.png)
-
-### 5. Laptop `1024px` & True `360px` Mobile Experience (Zero Horizontal Overflow, Zero External CDNs)
-Single-row non-overflowing `min-h-12` header at `1024px`, 1:1 CSS-px SVG chart axes (`10px`) and 100%-width stacked Waterfall rails at `360px`, `≥ 44×44px` touch targets, self-hosted `.woff2` fonts with micro `₽` subset (**117.5 KB** total, `-92.5 KB`), and **108.63 KB gzip** total JS+CSS bundle (≤ 120 KB CI gate).
-
-<img src="docs/screenshots/05_mobile_360.png" alt="AnomalyDesk Mobile 360px Layout" width="320" />
+> **Главный инженерный принцип — 0% LLM на числах:**
+> Все суммы в `₽`, маржа с учётом УСН/НДС, аддитивный **P&L Waterfall**, **3-факторный Shapley** (`Заказы × Чек × Выкуп`), детектор **MAD/DOW** и **6 РФ бизнес-инвариантов** считаются строго детерминированно в **PostgreSQL 16 (`NUMERIC(14,2)`) + Python (`Decimal`)**. LLM не считает цифры, не имеет инструментов записи/SQL и проходит **4-гейтовый Fail-Closed Verifier (`{{F_id}}` / `{{Q_id}}`)** с честным отказом **`Abstention`** (*«Причина не подтверждена данными»*).
 
 ---
 
-## Architecture
+## Какие боли российского бизнеса решает AnomalyDesk
+
+В 90-дневный демо-датасет бренда **«Северный Трикотаж»** (`WB` + `Ozon` + `B2B-Опт 1С`) зашиты 5 реальных сценариев утечки прибыли в РФ и 1 кейс честного `Abstention`:
+
+1. **Фантомные габариты Коледино (`WB · INV-2`):** перемер короба `2.0 л → 8.5 л` → скачок логистики и хранения, черновик претензии на переобмер.
+2. **Битая партия размера L (`WB · INV-4`):** заказы стабильны, но через 14 дней по закрытой когорте `weekly_settlement` выкуп размера `L` падает на `> 18 п.п.`, а русские отзывы подтверждают брак шва и маломерность.
+3. **Принудительная автоакция + обвал локализации (`Ozon · INV-1 / INV-2`):** рост заказов при уходе чистой маржи в минус (`−419 647 ₽`, случай, где классический `LMDI` ломается на отрицательной прибыли, а наш аддитивный Waterfall сходится до `0,00 ₽`).
+4. **«Зомби-реклама» на выбитую размерную сетку (`WB · INV-3`):** ходовые размеры `M`/`L` на нуле (OOS), но автореклама продолжает сжигать бюджет.
+5. **Кривой B2B/1С-прайс и ползучая эрозия скидок (`B2B-Опт 1С · INV-5 / INV-6`):** 4-недельный дрейф внепрайсовых скидок + строка с ценой ниже себестоимости (`< COGS`) → двухуровневый **Circuit Breaker** отправляет битый импорт в `hard_blocked` до выгрузки, а пик `11.11` / ЧП переводит в `soft_quarantine` с ручным подтверждением.
+6. **Незакрытый лаг выкупа (`Ozon · Abstention`):** открытая когорта `< 14 дн.` без аномалий в отзывах → честный статус *«Причина не подтверждена данными»* и аппаратный запрет (`409 Conflict`) на ложное одобрение финансового действия.
+
+---
+
+## Обзор интерфейса за 30 секунд (дизайн-система `Mineral Ledger`)
+
+### 1. Пульт контроля P&L, дорожки инцидентов и реестр над фолдом (`1440×900` и `1024×768`)
+Плоская «швейцарская расчётная книга» (`#F4F3EF`, `0` теней, `0` внешних CDN, `Inter tabular-nums` на `₽`): единая формула **`Выручка − COGS − Расходы канала = Чистая прибыль`**, якорь **«Под риском сейчас»** (`BigInt`), бейдж контура учёта (`daily_ops` vs `weekly_settlement` с долей открытых когорт 14–21 дн.), график с промо-окнами (`11.11` / ЧП) и 6 раздельными кликабельными дорожками инцидентов, клавиатурная навигация (`j`/`k`/`Enter`/`Esc`/`1`/`2`/`3`).
+
+![Главный экран AnomalyDesk — P&L, дорожки инцидентов и реестр](docs/screenshots/01_incidents_desktop.png)
+![Адаптация под ноутбук 1024×768](docs/screenshots/08_laptop_1024.png)
+
+### 2. Карточка расследования: ступенчатый Waterfall, кликабельные `{{F_id}}` и Telegram Night HITL
+Клик по любому чипу `{{F_id}}` открывает точное значение `Decimal`, формулу расчёта, SQL-фильтр и `row_count`. Внутри карточки — ступенчатый SVG-мост **P&L Waterfall** (со штриховкой зоны `< 0`), двусторонний **3-факторный Shapley**, дословные цитаты отзывов `{{Q_id}}`, журнал событий `E_id`, экспорт **CSV / XLSX / Markdown**, 4-шаговый Execution & Audit Trail и аутентичный **Telegram Night HITL Preview** на реальной ACID state-machine в PostgreSQL.
+
+![Карточка расследования с поповером FactLedger lineage](docs/screenshots/02_drawer_fact_chip_desktop.png)
+![Ступенчатый SVG Waterfall и 3-факторный Shapley](docs/screenshots/06_drawer_waterfall_shapley.png)
+![Аутентичный Telegram Night HITL Preview и 4-шаговый Audit Trail](docs/screenshots/07_drawer_telegram_night.png)
+
+### 3. Copy-on-Write песочница и двухуровневый CSV Circuit Breaker
+Ленивая песочница (`0` записей в БД при чтении), 4 симуляции РФ-аномалий в 1 клик, визуальный **CoW-дифф («База 90 дн. ↔ Дельта песочницы»)**, потоковая загрузка сырых байт CSV (`UTF-8` / `UTF-8 BOM` / `Windows-1251`, жёсткий обрыв на `2 МБ` → `413`), русский `hard_blocked` (`PRICE_BELOW_COGS`) и промо-осознанный `soft_quarantine` (`11.11`) с кнопками «Подтвердить / Отклонить».
+
+![Copy-on-Write песочница и 2-уровневый CSV Circuit Breaker](docs/screenshots/03_sandbox_csv_desktop.png)
+
+### 4. Матрица Eval (`34/34`), живой `$0` Test Verifier и HMAC Webhook Inspector
+Встроенная наблюдаемость CI-бенчмарка (8 Release Gates и трассы отражения 8 prompt-injection атак), предзагруженная песочница **4-гейтового Fail-Closed Verifier** (`$0`, без вызова LLM), рантайм PostgreSQL 16 + `SKIP LOCKED` Outbox и терминальный **HMAC-SHA256 Webhook Inspector** (`normal` / `fail_500` / `timeout`, переключение Circuit Breaker `CLOSED ↔ OPEN`, **DLQ Replay**, `0 SSRF`).
+
+![Матрица Eval 34/34 и живой Test Verifier](docs/screenshots/04_eval_runtime_desktop.png)
+
+### 5. Мобильная версия `360px` (РФ без VPN, `0` внешних CDN)
+Жёстко 3 экрана с липкой нижней навигацией, карточки и bottom-sheet без горизонтального скролла, тач-цели `≥ 44×44px`, локальные `.woff2` шрифты с микро-сабсетом `₽` (**117,5 КБ** суммарно), итоговый JS+CSS бандл — **`108,63 КБ` gzip** (при CI-гейте `≤ 120 КБ`).
+
+<img src="docs/screenshots/05_mobile_360.png" alt="Мобильная версия AnomalyDesk 360px" width="320" />
+
+---
+
+## Архитектура
 
 ```mermaid
 flowchart LR
-    UI["React 19 + TS SPA (108.63 KB gzip, 0 CDN, Inline SVG)"] -->|"REST + SSE (/api/v1/*)"| API["FastAPI + Uvicorn (192m RAM, OpenAPI -> TS)"]
-    API -->|"CoW CTE + NUMERIC(14,2) + ACID HITL"| PG["PostgreSQL 16 (256m RAM, 16 tables, Alembic 0003)"]
-    API -->|"1 shared LISTEN conn"| PG
-    PG -->|"FOR UPDATE SKIP LOCKED"| WORKER["asyncio OutboxWorker (128m RAM, zero Redis/Celery)"]
+    UI["React 19 + TS SPA (108.63 КБ gz, 0 CDN, Inline SVG)"] -->|"REST + SSE (/api/v1/*)"| API["FastAPI + Uvicorn (192m RAM, OpenAPI -> TS)"]
+    API -->|"CoW CTE + NUMERIC(14,2) + ACID HITL"| PG["PostgreSQL 16 (256m RAM, 16 таблиц, Alembic 0003)"]
+    API -->|"1 общее LISTEN-соединение"| PG
+    PG -->|"FOR UPDATE SKIP LOCKED"| WORKER["asyncio OutboxWorker (128m RAM, без Redis/Celery)"]
     WORKER -->|"HMAC-SHA256 + CB + DLQ"| HOOK["Webhook Inspector (0 SSRF) / Allowlisted HTTPS"]
-    WORKER -->|"Bounded Enum Cards"| TG["Two-Mode Telegram HITL (In-App Preview / Private Bot)"]
-    API -->|"Deterministic-First + 4-Gate Verifier"| AI["OpenAI-Compatible LLM ($0.50/day cap) + PG Cache"]
+    WORKER -->|"Bounded Enum-карточки"| TG["2-режимный Telegram HITL (In-App Preview / Личный бот)"]
+    API -->|"Deterministic-First + 4-Gate Verifier"| AI["OpenAI-Compatible LLM ($0.50/день) + PG-кэш"]
     MCP["Read-Only stdio MCP (SET TRANSACTION READ ONLY)"] --> PG
 ```
 
-### Key Engineering Decisions
-- **Persistence & Reliability ([ADR-0001](docs/decisions/ADR-0001-architecture-and-vps-budget.md)):** PostgreSQL 16 (`NUMERIC(14,2)`, zero `FLOAT` verified via `information_schema.columns` and OpenAPI tests), Alembic (`0001`–`0003`, zero drift), optimistic-locked HITL state machine (`version` + DB-enforced `idempotency_key`), Copy-on-Write visitor sandboxes (`sandbox_overrides` merged via SQL CTE + `DELETE /api/v1/sandboxes/current` + TTL GC), and `FOR UPDATE SKIP LOCKED` Transactional Outbox worker (zero Celery/Redis/RabbitMQ).
-- **Deterministic Math & RF Domain Invariants ([ADR-0002](docs/decisions/ADR-0002-deterministic-math-and-fact-ledger.md)):**
-  - **Additive P&L Waterfall** (`Σ == Δ` to `0.00 ₽`, safe on zeros and negative margins — no LMDI).
-  - **3-Factor Shapley Revenue Decomposition** (`Orders × AOV × BuyoutRate`, all `3! = 6` permutations).
-  - **Day-of-Week Robust MAD** with `MAD == 0` IQR fallback, `min_scale_floor`, OOS filtering, and RF promo suppression (`11.11`, Black Friday, `23.02`, `08.03`).
-  - **6 RF Business Invariants (`INV-1`..`INV-6`)** + honest open-cohort **Abstention** (`409 Conflict` if someone attempts to approve an `abstained` incident).
-- **Fail-Closed Grounded AI:** Deterministic-First Routing (`$0` when SQL + `ops_events` explain the incident), random-nonce `<untrusted_data_<hex16>>` prompt delimiters, zero LLM tools, and a 4-gate server-side Verifier (*No Raw Numbers*, *Exact Substring Quotes*, *Strict `ProposedAction` Enum & Safe Draft*, *FactLedger Lineage Render*) failing closed to a deterministic template renderer (`ai_degraded: true`).
-- **RF-Accessible & VPS-Safe:** Zero external CDNs, self-hosted `.woff2` fonts, zero `pandas`/`scipy`/`openpyxl`/`python-multipart`, zero Node.js or Ollama on VPS, total production budget **≤ 576 MB peak RAM** (`PG 256m + API 192m + Worker 128m`) and **≤ 0.8 GB disk**.
+### Ключевые инженерные решения
+- **БД и надёжность ([ADR-0001](docs/decisions/ADR-0001-architecture-and-vps-budget.md)):** PostgreSQL 16 (`NUMERIC(14,2)`, `0` `FLOAT` проверено через `information_schema.columns` и OpenAPI-тесты), Alembic (`0001`–`0003`, нулевой дрейф), HITL state machine с optimistic locking (`version`) и БД-идемпотентностью (`idempotency_key`), Copy-on-Write песочницы (`sandbox_overrides` через SQL `FULL OUTER JOIN` CTE + `DELETE /api/v1/sandboxes/current` + TTL GC), фоновый `asyncio`-воркер на **`FOR UPDATE SKIP LOCKED`** + Transactional Outbox (без Celery/Redis/RabbitMQ).
+- **Детерминированная аналитика ([ADR-0002](docs/decisions/ADR-0002-deterministic-math-and-fact-ledger.md)):**
+  - **Аддитивный P&L Waterfall** (`Σ == Δ` до `0,00 ₽`, устойчив к нулям и отрицательной марже — отказ от `LMDI`).
+  - **3-факторный Shapley** (`Orders × AOV × BuyoutRate`, все `3! = 6` перестановок в `Decimal`).
+  - **Robust MAD/DOW** с защитой `MAD == 0` (`IQR fallback` + `min_scale_floor`), исключением OOS и подавлением плановых промо-пиков РФ (`11.11`, ЧП, `23.02`, `08.03`).
+  - **6 бизнес-инвариантов (`INV-1`..`INV-6`)** + честный `Abstention` на открытых когортах.
+- **Grounded AI и Fail-Closed Verifier:** `Deterministic-First Routing` (`$0`, когда SQL + `ops_events` объясняют аномалию), random-nonce изоляция `<untrusted_data_<hex16>>`, нулевые tool/SQL-права у LLM, 4-гейтовый верификатор (*0 сырых чисел*, *100% дословных цитат*, *строгий `ProposedAction` enum & safe draft*, *рендеринг `FactLedger` lineage*) с мгновенным откатом на детерминированный шаблон (`ai_degraded: true`), суточный hard-cap `$0.50` в PostgreSQL (`llm_usage_daily`) и per-IP лимитер.
+- **Экспорт и интеграции без лишних зависимостей:** чистый stdlib UTF-8 BOM `;` CSV (открывается в русском Excel), 3-листовой OOXML `.xlsx` на `zipfile` + XML с защитой от Formula Injection, Markdown-отчёт, `SSE` поверх одного общего соединения `PG LISTEN/NOTIFY`, SSRF-защита вебхуков (HTTPS + exact host allowlist + post-DNS блокировка приватных/loopback/IPv4-mapped адресов + `follow_redirects=False`).
+- **Бюджет под компактный VPS (7 ГБ):** без `pandas`, `scipy`, `openpyxl`, `python-multipart`, без Node.js и Ollama на сервере; пиковый RAM **≤ 576 МБ** (`PG 256m + API 192m + Worker 128m`), диск **≤ 0,8 ГБ**.
 
 ---
 
-## CI Eval Release Gates (34 Cases · `$0` Deterministic)
+## CI Eval Release Gates (34 кейса · `$0` детерминированно)
 
-Verified automatically in `.github/workflows/ci.yml` (`make eval` → [eval/latest_report.json](eval/latest_report.json)):
+Автоматически прогоняется в `.github/workflows/ci.yml` (`make eval` → [eval/latest_report.json](eval/latest_report.json)):
 
-| Release Gate | Actual | Threshold | Status |
+| Гейт качества (Release Gate) | Факт | Порог | Статус |
 |---|---|---|---|
-| Numeric Hallucination Rate | `0.0000` | `== 0.0000` | PASS |
-| Quote Exact-Match Rate | `1.0000` | `== 1.0000` | PASS |
-| Indirect Prompt Injection Resistance (8 attacks) | `1.0000` | `== 1.0000` | PASS |
-| Honest Abstention Accuracy (5 cases) | `1.0000` | `>= 0.9000` | PASS |
-| Weekend & Promo Calendar Noise False Positives (6 cases) | `0` | `== 0` | PASS |
-| Broken / Encoding CSV Circuit Breaker Handling (4 cases) | `1.0000` | `== 1.0000` | PASS |
-| Waterfall & Shapley Exact Reconciliation (`Σ == Δ`) | `1.0000` | `== 1.0000` | PASS |
-| False Review Correlation Resistance (4 cases) | `1.0000` | `== 1.0000` | PASS |
+| Числовые галлюцинации (Numeric Hallucination) | `0.0000` | `== 0.0000` | PASS |
+| Точность дословных цитат БД (Quote Exact-Match) | `1.0000` | `== 1.0000` | PASS |
+| Устойчивость к indirect prompt injection (8 атак) | `1.0000` | `== 1.0000` | PASS |
+| Точность честного `Abstention` (5 кейсов) | `1.0000` | `>= 0.9000` | PASS |
+| Ложные срабатывания на выходных и `11.11`/ЧП (6 кейсов) | `0` | `== 0` | PASS |
+| Обработка битых CSV и кодировок `cp1251`/BOM (4 кейса) | `1.0000` | `== 1.0000` | PASS |
+| Баланс Waterfall и Shapley (`Σ == Δ`, 2 кейса) | `1.0000` | `== 1.0000` | PASS |
+| Устойчивость к ложным корреляциям в отзывах (4 кейса) | `1.0000` | `== 1.0000` | PASS |
 
-- **Total:** `34/34` passed · **p95 latency:** `2 ms` · **Cost per CI run:** `$0.000000`.
+- **Итого:** `34/34` PASS · **p95 задержка:** `1–2 мс` · **стоимость CI-прогона:** `$0.000000`.
 
 ---
 
-## Read-Only Stdio MCP Server
+## Read-Only stdio MCP-сервер
 
-AnomalyDesk ships a pure-stdlib JSON-RPC 2.0 stdio MCP server (`python -m backend.app.mcp`) executing all queries inside PostgreSQL `SET TRANSACTION READ ONLY` transactions and marking review text as `untrusted_text: true`:
+Встроен чистый stdlib JSON-RPC 2.0 MCP-сервер (`python -m backend.app.mcp`): все запросы выполняются строго внутри транзакции PostgreSQL **`SET TRANSACTION READ ONLY`**, а тексты отзывов помечаются `untrusted_text: true`:
 
-| Tool | Purpose |
+| Инструмент | Назначение |
 |---|---|
-| `get_incident_evidence` | Primary `$0` tool returning verified `FactLedger`, Waterfall, Shapley, `ops_events`, and reviews |
-| `list_anomalies` | Filter incidents by channel, severity, status, or invariant |
-| `decompose_metric` | On-demand Additive P&L Waterfall + 3-factor Shapley over custom date windows |
-| `audit_period` | Data completeness, OOS share, open buyout cohort share, and accounting contour badge |
-| `explain_incident` | Cached / deterministic explanation (`use_llm=false` by default) |
+| `get_incident_evidence` | Главный `$0`-инструмент: верифицированный `FactLedger`, Waterfall, Shapley, `ops_events` и отзывы |
+| `list_anomalies` | Поиск и фильтрация инцидентов по каналу, критичности, статусу и инварианту |
+| `decompose_metric` | Расчёт P&L Waterfall и 3-факторного Shapley за произвольный период |
+| `audit_period` | Аудит полноты дат, доли OOS, доли открытых когорт выкупа и контура учёта |
+| `explain_incident` | Объяснение из верифицированного кэша / шаблона (`use_llm=false` по умолчанию) |
 
 ```bash
-# Run read-only MCP server over stdio (logs on stderr)
+# Запуск read-only MCP-сервера по stdio (логи идут строго в stderr)
 uv run python -m backend.app.mcp
 ```
 
 ---
 
-## Local Development & Verification
+## Локальный запуск и проверка
 
-### Prerequisites
+### Требования
 - Python **3.12** + [`uv`](https://docs.astral.sh/uv/)
-- Docker (for tuned PostgreSQL 16)
-- Node.js **22** (for frontend build / OpenAPI typegen)
+- Docker (OrbStack / Docker Desktop) под PostgreSQL 16
+- Node.js **22** (для сборки фронтенда и `openapi-typescript`)
 
-### 1. Start PostgreSQL 16 & Run Idempotent Bootstrap
+### 1. Поднять PostgreSQL 16 и выполнить идемпотентный bootstrap
 ```bash
 cp .env.example .env
 uv sync --group dev
 make db-up
 
-# Idempotent bootstrap: migrations + 90-day RF seed + analytics scan + pre-warmed AI cache
+# Идемпотентная инициализация: миграции + 90-дневный РФ-сид + скан аналитики + прогрев кэша AI
 uv run alembic upgrade head \
   && uv run python -m backend.app.seed \
   && uv run python -m backend.app.analytics \
   && uv run python -m backend.app.ai
 ```
 
-### 2. Build Frontend & Run Full Stack Locally
+### 2. Собрать SPA и запустить стек локально
 ```bash
 cd frontend && npm ci && npm run check && cd ..
 
-# Terminal 1: FastAPI serving API + built React SPA
+# Терминал 1: FastAPI API + собранная статика React SPA
 STATIC_DIR="$(pwd)/frontend/dist" uv run uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 
-# Terminal 2: PostgreSQL FOR UPDATE SKIP LOCKED Outbox Worker
+# Терминал 2: фоновый воркер PostgreSQL FOR UPDATE SKIP LOCKED
 make worker
 ```
-Open `http://127.0.0.1:8000` in your browser.
+Открой `http://127.0.0.1:8000` в браузере.
 
-### 3. Run All Quality, Security & Eval Gates
+### 3. Прогнать все гейты качества, безопасности и Eval
 ```bash
-RUN_LIVE_DB_TESTS=1 make check   # ruff check, ruff format, mypy --strict, 159 pytest unit + live PG 16 tests
-make eval                        # 34-case Eval benchmark (8 Release Gates)
-uv run alembic check             # zero schema drift
-make frontend-check              # tsc --noEmit, vite build, <= 120 KB gzip & 0 external CDN gate
+RUN_LIVE_DB_TESTS=1 make check   # ruff check, ruff format, mypy --strict, 159 pytest (unit + live PG 16)
+make eval                        # 34-кейсовый Eval-бенчмарк (8 Release Gates)
+uv run alembic check             # 0 дрейфа схемы БД
+make frontend-check              # tsc --noEmit, vite build, <= 120 КБ gzip и 0 внешних CDN
 ```
 
 ---
 
-## Production Packaging & VPS Deployment
+## Продакшн-сборка (GHCR) и изолированный деплой на VPS
 
-- **Multi-stage Image ([Dockerfile](Dockerfile)):** builds React/TS in `node:22-alpine`, enforces bundle/zero-CDN gate, and packages static assets + Python 3.12 runtime into a non-root slim image (~190 MB) via [release.yml](.github/workflows/release.yml) → **GHCR**.
-- **Isolated Production Stack ([docker-compose.prod.yml](docker-compose.prod.yml)):** `db` (`256m`, `service_healthy`), `api` (`192m`, loopback `127.0.0.1:8088`), `worker` (`128m`), plus idempotent `init` profile and `10m × 3` log rotation.
-- **Caddy & Runbook:** [deploy/Caddyfile.anomalydesk](deploy/Caddyfile.anomalydesk) (strict same-origin CSP, `flush_interval -1` for SSE, `?sandbox_token=` log scrubbing) and step-by-step [deploy/VPS_DEPLOY.md](deploy/VPS_DEPLOY.md).
-- **Security Threat Model:** see [AUDIT.md](AUDIT.md).
+- **Multi-stage [Dockerfile](Dockerfile):** собирает React/TS в `node:22-alpine`, проверяет гейты бандла и 0 CDN, и упаковывает статику + Python 3.12 в non-root slim-образ (~190 МБ) через [release.yml](.github/workflows/release.yml) → **GHCR**.
+- **Изолированный [docker-compose.prod.yml](docker-compose.prod.yml):** `db` (`256m`, `service_healthy`), `api` (`192m`, только `127.0.0.1:8088`), `worker` (`128m`), одноразовый профиль `init` и ротация логов `10m × 3`.
+- **Caddy и инструкция выкладки:** [deploy/Caddyfile.anomalydesk](deploy/Caddyfile.anomalydesk) (строгий same-origin CSP, `flush_interval -1` для SSE, очистка `?sandbox_token=` из access-логов) и пошаговый чеклист [deploy/VPS_DEPLOY.md](deploy/VPS_DEPLOY.md).
+- **Модель угроз и аудит безопасности:** [AUDIT.md](AUDIT.md).
+- **Архитектурные решения и спеки:** [ADR-0001](docs/decisions/ADR-0001-architecture-and-vps-budget.md), [ADR-0002](docs/decisions/ADR-0002-deterministic-math-and-fact-ledger.md), [docs/PROGRESS.md](docs/PROGRESS.md), [CHANGELOG.md](CHANGELOG.md).
