@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   createTelegramLink,
@@ -45,6 +45,8 @@ export function TelegramPreviewCard({
   const [reason, setReason] = useState("");
   const [deepLinkUrl, setDeepLinkUrl] = useState<string | null>(null);
   const [linking, setLinking] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const seqRef = useRef(0);
 
   const msgTime = useMemo(() => {
     const dt = new Date();
@@ -52,28 +54,40 @@ export function TelegramPreviewCard({
   }, [anomalyId, version]);
 
   const loadData = useCallback(async () => {
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    const mySeq = ++seqRef.current;
+
     setLoading(true);
     setErrorMsg(null);
     try {
       const [prevRes, statusRes] = await Promise.all([
-        fetchTelegramPreview(anomalyId, session?.token),
-        fetchTelegramStatus(session?.token),
+        fetchTelegramPreview(anomalyId, session?.token, ctrl.signal),
+        fetchTelegramStatus(session?.token, ctrl.signal),
       ]);
+      if (seqRef.current !== mySeq) return;
       setPreview(prevRes);
       setTgStatus(statusRes);
       setDeepLinkUrl(prevRes.deep_link_url ?? statusRes.deep_link_url ?? null);
     } catch (err) {
+      if ((err as Error).name === "AbortError" || seqRef.current !== mySeq) return;
       if (err instanceof ApiError && err.isSandboxExpired) {
         void clearSandbox({ remote: false });
       }
       setErrorMsg(err instanceof Error ? err.message : "Не удалось загрузить Telegram Preview");
     } finally {
-      setLoading(false);
+      if (seqRef.current === mySeq) {
+        setLoading(false);
+      }
     }
   }, [anomalyId, session?.token, clearSandbox]);
 
   useEffect(() => {
     void loadData();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [loadData, version, refreshTrigger]);
 
   const handleClickButton = async (btn: TelegramInlineButton) => {

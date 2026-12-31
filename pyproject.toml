@@ -1,6 +1,6 @@
 [project]
 name = "anomaly-desk"
-version = "0.1.0"
+version = "1.0.2"
 description = "Deterministic business metrics anomaly investigation and safe HITL control plane for RF e-commerce and B2B"
 requires-python = ">=3.12,<3.13"
 dependencies = [

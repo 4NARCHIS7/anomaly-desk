@@ -1,11 +1,11 @@
 {
   "name": "anomalydesk-frontend",
-  "version": "0.1.0",
+  "version": "1.0.2",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
     "test": "node --test tests/*.test.ts",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4173",

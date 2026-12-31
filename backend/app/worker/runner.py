@@ -27,6 +27,7 @@ from backend.app.worker.circuit_breaker import (
     record_failure,
     record_success,
     record_worker_heartbeat,
+    release_half_open_probe,
 )
 from backend.app.worker.outbox import (
     claim_due_jobs,
@@ -123,17 +124,25 @@ class OutboxWorker:
         Returns (final_status, deferred_by_cb).
         """
         current_time = now or datetime.now(UTC)
+        fence_owner = job.locked_by
+        fence_attempts = job.attempts if fence_owner is not None else None
         handler = self._handlers.get(job.job_type)
         if handler is None:
             async with self._session_factory() as session:
-                final_status = await mark_job_failed_or_dlq(
+                final_status, fenced = await mark_job_failed_or_dlq(
                     session,
                     job_id=job.id,
                     error_message=f"No handler registered for job_type={job.job_type!r}.",
                     force_dlq=True,
+                    locked_by=fence_owner,
+                    attempts=fence_attempts,
                     now=current_time,
                 )
-                await session.commit()
+                if fenced:
+                    await session.commit()
+                else:
+                    await session.rollback()
+                    logger.warning("Lease lost before marking missing-handler job %s", job.id)
             return final_status, False
 
         cb_key, cb_sandbox_id = resolve_cb_target(job)
@@ -147,14 +156,19 @@ class OutboxWorker:
             )
             if not decision.allowed:
                 retry_at = decision.retry_at or current_time
-                await mark_job_deferred_by_cb(
+                fenced = await mark_job_deferred_by_cb(
                     session,
                     job_id=job.id,
                     retry_at=retry_at,
                     reason=f"Circuit breaker '{cb_key}' is {decision.state.value}; deferred.",
+                    locked_by=fence_owner,
+                    attempts=fence_attempts,
                     now=current_time,
                 )
-                await session.commit()
+                if fenced:
+                    await session.commit()
+                else:
+                    await session.rollback()
                 return OutboxStatus.FAILED, True
             await session.commit()
 
@@ -162,13 +176,28 @@ class OutboxWorker:
         try:
             async with self._session_factory() as session:
                 await handler(session, job, self._settings)
+                fenced = await mark_job_succeeded(
+                    session,
+                    job_id=job.id,
+                    locked_by=fence_owner,
+                    attempts=fence_attempts,
+                    now=now or datetime.now(UTC),
+                )
+                if not fenced:
+                    await session.rollback()
+                    logger.warning(
+                        "Lease lost for job %s (owner=%s, attempts=%s); rolled back completion.",
+                        job.id,
+                        fence_owner,
+                        fence_attempts,
+                    )
+                    return OutboxStatus.FAILED, False
                 await record_success(
                     session,
                     target_key=cb_key,
                     sandbox_id=cb_sandbox_id,
-                    now=current_time,
+                    now=now or datetime.now(UTC),
                 )
-                await mark_job_succeeded(session, job_id=job.id, now=current_time)
                 await session.commit()
             return OutboxStatus.SUCCEEDED, False
 
@@ -180,14 +209,26 @@ class OutboxWorker:
                 exc,
             )
             async with self._session_factory() as session:
-                final_status = await mark_job_failed_or_dlq(
+                # Always release half_open_probe_in_flight even on non-retryable DLQ
+                await release_half_open_probe(
+                    session,
+                    target_key=cb_key,
+                    now=now or datetime.now(UTC),
+                )
+                final_status, fenced = await mark_job_failed_or_dlq(
                     session,
                     job_id=job.id,
                     error_message=str(exc),
                     force_dlq=True,
-                    now=current_time,
+                    locked_by=fence_owner,
+                    attempts=fence_attempts,
+                    now=now or datetime.now(UTC),
                 )
-                await session.commit()
+                if fenced:
+                    await session.commit()
+                else:
+                    await session.rollback()
+                    logger.warning("Lease lost before DLQ update for job %s", job.id)
             return final_status, False
 
         except Exception as exc:
@@ -200,6 +241,21 @@ class OutboxWorker:
                 exc,
             )
             async with self._session_factory() as session:
+                final_status, fenced = await mark_job_failed_or_dlq(
+                    session,
+                    job_id=job.id,
+                    error_message=str(exc),
+                    locked_by=fence_owner,
+                    attempts=fence_attempts,
+                    base_backoff_seconds=self._base_backoff_seconds,
+                    cap_backoff_seconds=self._cap_backoff_seconds,
+                    jitter=self._use_jitter,
+                    now=now or datetime.now(UTC),
+                )
+                if not fenced:
+                    await session.rollback()
+                    logger.warning("Lease lost before failure update for job %s", job.id)
+                    return OutboxStatus.FAILED, False
                 await record_failure(
                     session,
                     target_key=cb_key,
@@ -207,16 +263,7 @@ class OutboxWorker:
                     error_message=str(exc),
                     failure_threshold=self._settings.worker_cb_failure_threshold,
                     recovery_seconds=self._settings.worker_cb_recovery_seconds,
-                    now=current_time,
-                )
-                final_status = await mark_job_failed_or_dlq(
-                    session,
-                    job_id=job.id,
-                    error_message=str(exc),
-                    base_backoff_seconds=self._base_backoff_seconds,
-                    cap_backoff_seconds=self._cap_backoff_seconds,
-                    jitter=self._use_jitter,
-                    now=current_time,
+                    now=now or datetime.now(UTC),
                 )
                 await session.commit()
             return final_status, False
@@ -226,8 +273,9 @@ class OutboxWorker:
         *,
         run_gc: bool = False,
         now: datetime | None = None,
+        stop_event: asyncio.Event | None = None,
     ) -> WorkerTickSummary:
-        """Run one deterministic worker tick: lease recovery, SKIP LOCKED claim, dispatch, GC."""
+        """Run one worker tick: lease recovery, SKIP LOCKED claim, dispatch, separate batch GC."""
         current_time = now or datetime.now(UTC)
 
         # 1. Recover expired leases, claim due batch, and record worker heartbeat (short ACID tx)
@@ -243,9 +291,6 @@ class OutboxWorker:
                 batch_size=self._batch_size,
                 now=current_time,
             )
-            purged = 0
-            if run_gc:
-                purged = await purge_expired_sandboxes(session, now=current_time)
             await record_worker_heartbeat(session, worker_id=self.worker_id, now=current_time)
             await session.commit()
 
@@ -255,7 +300,13 @@ class OutboxWorker:
         deferred_cb = 0
 
         for job in claimed_jobs:
-            final_status, was_deferred = await self.process_job(job, now=current_time)
+            if stop_event is not None and stop_event.is_set():
+                logger.info(
+                    "Shutdown requested; leaving unstarted job %s to lease recovery.", job.id
+                )
+                break
+            job_now = now or datetime.now(UTC)
+            final_status, was_deferred = await self.process_job(job, now=job_now)
             if was_deferred:
                 deferred_cb += 1
             elif final_status == OutboxStatus.SUCCEEDED:
@@ -264,6 +315,24 @@ class OutboxWorker:
                 dlq += 1
             else:
                 failed += 1
+            # Refresh heartbeat after each job so slow batches never appear stale
+            async with self._session_factory() as hb_session:
+                await record_worker_heartbeat(
+                    hb_session, worker_id=self.worker_id, now=now or datetime.now(UTC)
+                )
+                await hb_session.commit()
+
+        # 2. Separate short batched GC transaction (failure here never rolls back outbox/heartbeat)
+        purged = 0
+        if run_gc and (stop_event is None or not stop_event.is_set()):
+            try:
+                async with self._session_factory() as gc_session:
+                    purged = await purge_expired_sandboxes(
+                        gc_session, now=now or datetime.now(UTC), batch_size=5
+                    )
+                    await gc_session.commit()
+            except Exception:
+                logger.exception("Sandbox TTL GC batch failed; will retry on next interval.")
 
         return WorkerTickSummary(
             claimed=len(claimed_jobs),
@@ -287,7 +356,7 @@ class OutboxWorker:
             mono_now = monotonic()
             should_gc = (mono_now - last_gc_ts) >= gc_interval
             try:
-                summary = await self.run_once(run_gc=should_gc)
+                summary = await self.run_once(run_gc=should_gc, stop_event=stop_event)
                 if should_gc:
                     last_gc_ts = mono_now
                 if summary.claimed > 0 or summary.purged_sandboxes > 0:

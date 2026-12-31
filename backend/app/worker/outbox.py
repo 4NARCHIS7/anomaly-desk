@@ -22,7 +22,7 @@ def compute_backoff_seconds(
     jitter: bool = True,
 ) -> float:
     """Compute capped exponential backoff (with optional small positive jitter)."""
-    exponent = max(0, attempts - 1)
+    exponent = min(max(0, attempts - 1), 30)
     delay = min(base_seconds * (2**exponent), cap_seconds)
     if jitter and delay > 0:
         jitter_cap = min(1.0, delay * 0.15)
@@ -150,13 +150,24 @@ async def mark_job_succeeded(
     session: AsyncSession,
     *,
     job_id: uuid.UUID,
+    locked_by: str | None = None,
+    attempts: int | None = None,
     now: datetime | None = None,
-) -> None:
-    """Mark an Outbox job completed and clear its worker lease."""
+) -> bool:
+    """Mark an Outbox job completed and clear its worker lease (fenced when locked_by provided)."""
     current_time = now or datetime.now(UTC)
-    await session.execute(
+    conditions = [OutboxJob.id == job_id]
+    if locked_by is not None and attempts is not None:
+        conditions.extend(
+            [
+                OutboxJob.status == OutboxStatus.PROCESSING.value,
+                OutboxJob.locked_by == locked_by[:64],
+                OutboxJob.attempts == attempts,
+            ]
+        )
+    res = await session.execute(
         update(OutboxJob)
-        .where(OutboxJob.id == job_id)
+        .where(*conditions)
         .values(
             status=OutboxStatus.SUCCEEDED.value,
             locked_by=None,
@@ -166,6 +177,7 @@ async def mark_job_succeeded(
         )
     )
     await session.flush()
+    return (res.rowcount or 0) == 1  # type: ignore[attr-defined]
 
 
 async def mark_job_deferred_by_cb(
@@ -174,13 +186,24 @@ async def mark_job_deferred_by_cb(
     job_id: uuid.UUID,
     retry_at: datetime,
     reason: str,
+    locked_by: str | None = None,
+    attempts: int | None = None,
     now: datetime | None = None,
-) -> None:
-    """Defer a job while Circuit Breaker is OPEN without burning a delivery attempt."""
+) -> bool:
+    """Defer a job while Circuit Breaker is OPEN without burning an attempt (lease-fenced)."""
     current_time = now or datetime.now(UTC)
-    job = await session.scalar(select(OutboxJob).where(OutboxJob.id == job_id).with_for_update())
+    conditions = [OutboxJob.id == job_id]
+    if locked_by is not None and attempts is not None:
+        conditions.extend(
+            [
+                OutboxJob.status == OutboxStatus.PROCESSING.value,
+                OutboxJob.locked_by == locked_by[:64],
+                OutboxJob.attempts == attempts,
+            ]
+        )
+    job = await session.scalar(select(OutboxJob).where(*conditions).with_for_update())
     if job is None:
-        return
+        return False
     job.status = OutboxStatus.FAILED.value
     job.attempts = max(0, job.attempts - 1)
     job.next_run_at = retry_at
@@ -189,6 +212,7 @@ async def mark_job_deferred_by_cb(
     job.last_error = reason[:1000]
     job.updated_at = current_time
     await session.flush()
+    return True
 
 
 async def _mark_deliveries_dlq(
@@ -214,16 +238,27 @@ async def mark_job_failed_or_dlq(
     job_id: uuid.UUID,
     error_message: str,
     force_dlq: bool = False,
+    locked_by: str | None = None,
+    attempts: int | None = None,
     base_backoff_seconds: float = 2.0,
     cap_backoff_seconds: float = 300.0,
     jitter: bool = True,
     now: datetime | None = None,
-) -> OutboxStatus:
-    """Record delivery failure with exponential backoff, or transition to DLQ when exhausted."""
+) -> tuple[OutboxStatus, bool]:
+    """Record delivery failure/backoff or DLQ with lease fencing; returns (status, fenced_ok)."""
     current_time = now or datetime.now(UTC)
-    job = await session.scalar(select(OutboxJob).where(OutboxJob.id == job_id).with_for_update())
+    conditions = [OutboxJob.id == job_id]
+    if locked_by is not None and attempts is not None:
+        conditions.extend(
+            [
+                OutboxJob.status == OutboxStatus.PROCESSING.value,
+                OutboxJob.locked_by == locked_by[:64],
+                OutboxJob.attempts == attempts,
+            ]
+        )
+    job = await session.scalar(select(OutboxJob).where(*conditions).with_for_update())
     if job is None:
-        return OutboxStatus.FAILED
+        return OutboxStatus.FAILED, False
 
     job.locked_by = None
     job.locked_at = None
@@ -246,7 +281,7 @@ async def mark_job_failed_or_dlq(
                 },
             )
         await session.flush()
-        return OutboxStatus.DLQ
+        return OutboxStatus.DLQ, True
 
     delay_s = compute_backoff_seconds(
         job.attempts,
@@ -257,4 +292,4 @@ async def mark_job_failed_or_dlq(
     job.status = OutboxStatus.FAILED.value
     job.next_run_at = current_time + timedelta(seconds=delay_s)
     await session.flush()
-    return OutboxStatus.FAILED
+    return OutboxStatus.FAILED, True

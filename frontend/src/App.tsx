@@ -51,6 +51,7 @@ function AppShell() {
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
+      if (selectedAnomalyId !== null) return;
       if (ev.ctrlKey || ev.metaKey || ev.altKey || isEditableTarget(ev.target)) return;
       if (ev.key === "1") handleSelectTab("incidents");
       else if (ev.key === "2") handleSelectTab("sandbox");
@@ -58,7 +59,7 @@ function AppShell() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleSelectTab]);
+  }, [handleSelectTab, selectedAnomalyId]);
 
   const handleSseEvent = useCallback((eventType: string, _payload: SseEventEnvelope) => {
     if (

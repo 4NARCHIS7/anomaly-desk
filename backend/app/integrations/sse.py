@@ -14,6 +14,7 @@ import psycopg
 from backend.app.hitl.service import EVENT_CHANNEL
 
 logger = logging.getLogger(__name__)
+_CLOSE_SENTINEL = "__ANOMALYDESK_SSE_CLOSE__"
 
 
 class SseCapacityError(Exception):
@@ -92,6 +93,22 @@ class SseHub:
         if not bucket:
             self._subscribers.pop(sandbox_id, None)
 
+    def close_sandbox(self, sandbox_id: uuid.UUID) -> int:
+        """Signal all active SSE queues for a deleted sandbox to close immediately."""
+        bucket = self._subscribers.pop(sandbox_id, None)
+        if not bucket:
+            return 0
+        closed = 0
+        for queue in list(bucket):
+            self._total_connections = max(0, self._total_connections - 1)
+            if queue.full():
+                with contextlib.suppress(asyncio.QueueEmpty):
+                    queue.get_nowait()
+            with contextlib.suppress(asyncio.QueueFull):
+                queue.put_nowait(_CLOSE_SENTINEL)
+            closed += 1
+        return closed
+
     def publish_raw(self, raw_payload: str) -> int:
         """Route a PG NOTIFY JSON payload strictly to subscribers of its owning sandbox_id."""
         try:
@@ -149,6 +166,8 @@ class SseHub:
             while not self._stop_event.is_set():
                 try:
                     frame = await asyncio.wait_for(queue.get(), timeout=self.keepalive_seconds)
+                    if frame == _CLOSE_SENTINEL:
+                        return
                     yield frame
                     emitted += 1
                     if max_events is not None and emitted >= max_events:

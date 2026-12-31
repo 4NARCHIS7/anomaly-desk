@@ -314,8 +314,14 @@ async def build_evidence_for_anomaly(
     )
 
 
-def _slice_key_for_finding(f: InvariantFinding) -> tuple[str, str, str | None, str]:
-    return (f.channel_code, f.sku_code, f.warehouse_code, f.anomaly_kind.value)
+def _slice_key_for_finding(f: InvariantFinding) -> tuple[str, str, str, str | None, str]:
+    return (
+        f.channel_code,
+        f.sku_code,
+        f.size_code or "all",
+        f.warehouse_code,
+        f.anomaly_kind.value,
+    )
 
 
 async def run_analytics_scan(
@@ -361,16 +367,21 @@ async def run_analytics_scan(
             .scalars()
             .all()
         )
-        base_by_sig: dict[tuple[str, str, str | None, str], Anomaly] = {}
+        base_by_sig: dict[tuple[str, str, str, str | None, str], Anomaly] = {}
         for a in base_anomalies:
             ch_code = ch_by_id[a.channel_id].channel_code
             sku_code = sku_by_id[a.sku_id].sku_code if a.sku_id is not None else ""
-            base_by_sig[(ch_code, sku_code, a.warehouse_code, a.anomaly_kind)] = a
+            base_by_sig[
+                (ch_code, sku_code, a.size_code or "all", a.warehouse_code, a.anomaly_kind)
+            ] = a
 
         for finding in findings:
             sig = _slice_key_for_finding(finding)
             existing = base_by_sig.get(sig)
             if existing is not None:
+                existing.period_start = finding.period_start
+                existing.period_end = finding.period_end
+                existing.estimated_impact_rub = finding.estimated_impact_rub
                 packet = await build_evidence_for_anomaly(
                     session,
                     anomaly=existing,
@@ -386,7 +397,8 @@ async def run_analytics_scan(
                 # Register any newly detected base anomaly without flooding routine open cohorts
                 inc_key = (
                     f"scan:base:{finding.anomaly_kind.value}:{finding.channel_code}:"
-                    f"{finding.sku_code}:{finding.warehouse_code or 'all'}:"
+                    f"{finding.sku_code}:{finding.size_code or 'all'}:"
+                    f"{finding.warehouse_code or 'all'}:"
                     f"{finding.period_start.isoformat()}"
                 )
                 ch_id = ch_by_code[finding.channel_code].channel_id
@@ -460,7 +472,8 @@ async def run_analytics_scan(
         sku_id = sku_by_code[finding.sku_code].sku_id
         inc_key = (
             f"sbx:{sandbox_id.hex[:8]}:{finding.anomaly_kind.value}:"
-            f"{finding.channel_code}:{finding.sku_code}:{finding.warehouse_code or 'all'}"
+            f"{finding.channel_code}:{finding.sku_code}:{finding.size_code or 'all'}:"
+            f"{finding.warehouse_code or 'all'}"
         )
         stmt = pg_insert(Anomaly).values(
             id=uuid.uuid4(),

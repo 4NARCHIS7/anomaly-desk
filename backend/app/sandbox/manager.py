@@ -66,6 +66,12 @@ async def create_sandbox(
     current_time = now or datetime.now(UTC)
     ip_hash = hash_client_ip(client_ip, settings.webhook_hmac_secret.get_secret_value())
 
+    # Serialize quota checks & INSERT (strict lock order: global -> ip_hash, zero TOCTOU/deadlock)
+    await session.execute(select(func.pg_advisory_xact_lock(func.hashtext("sandbox_quota:global"))))
+    await session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtext(f"sandbox_quota:ip:{ip_hash}")))
+    )
+
     active_for_ip = await session.scalar(
         select(func.count())
         .select_from(Sandbox)

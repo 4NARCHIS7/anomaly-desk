@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
   downloadExportFile,
@@ -71,22 +71,36 @@ export function IncidentDrawer({
   const [highlightedQuoteId, setHighlightedQuoteId] = useState<string | null>(null);
   const [showAllFacts, setShowAllFacts] = useState(false);
   const [inspectedTableFact, setInspectedTableFact] = useState<FactEntry | null>(null);
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const seqRef = useRef(0);
 
   const loadDetail = useCallback(
     async (idToLoad: string) => {
+      abortRef.current?.abort();
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      const mySeq = ++seqRef.current;
+
       setLoading(true);
       setErrorMsg(null);
       try {
-        const res = await fetchAnomalyDetail(idToLoad, session?.token);
+        const res = await fetchAnomalyDetail(idToLoad, session?.token, ctrl.signal);
+        if (seqRef.current !== mySeq) return;
         setDetail(res);
         setExplanation(res.cached_explanation ?? null);
       } catch (err) {
+        if ((err as Error).name === "AbortError" || seqRef.current !== mySeq) return;
         if (err instanceof ApiError && err.isSandboxExpired) {
           void clearSandbox({ remote: false });
         }
         setErrorMsg(err instanceof Error ? err.message : "Не удалось загрузить инцидент");
       } finally {
-        setLoading(false);
+        if (seqRef.current === mySeq) {
+          setLoading(false);
+        }
       }
     },
     [session?.token, clearSandbox],
@@ -96,14 +110,68 @@ export function IncidentDrawer({
     setHighlightedQuoteId(null);
     setInspectedTableFact(null);
     void loadDetail(anomalyId);
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [anomalyId, loadDetail, refreshTrigger]);
 
+  // Body scroll lock, initial focus, restore focus on close, Escape + Tab focus trap
   useEffect(() => {
+    restoreFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.setTimeout(() => {
+      closeBtnRef.current?.focus();
+    }, 0);
+
+    const getFocusable = (): HTMLElement[] => {
+      const root = drawerRef.current;
+      if (!root) return [];
+      const selector = [
+        "button:not([disabled])",
+        "a[href]",
+        "input:not([disabled])",
+        "select:not([disabled])",
+        "textarea:not([disabled])",
+        '[tabindex]:not([tabindex="-1"])',
+      ].join(",");
+      return Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(
+        (el) => el.offsetParent !== null,
+      );
+    };
+
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") onClose();
+      if (ev.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (ev.key === "Tab") {
+        const focusables = getFocusable();
+        if (focusables.length === 0) {
+          ev.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (ev.shiftKey) {
+          if (!active || active === first || !drawerRef.current?.contains(active)) {
+            ev.preventDefault();
+            last?.focus();
+          }
+        } else if (!active || active === last || !drawerRef.current?.contains(active)) {
+          ev.preventDefault();
+          first?.focus();
+        }
+      }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+      restoreFocusRef.current?.focus();
+    };
   }, [onClose]);
 
   const handleRunExplain = async (useLlm: boolean) => {
@@ -147,8 +215,8 @@ export function IncidentDrawer({
   };
 
   const handleHitlSuccess = (res: HitlActionResponse) => {
+    // Parent updates selectedAnomalyId + increments refreshTick, triggering exactly one loadDetail
     onIncidentMutated(res.anomaly.id);
-    void loadDetail(res.anomaly.id);
   };
 
   const sev = detail ? (SEVERITY_META[detail.severity] ?? SEVERITY_META.info) : null;
@@ -168,6 +236,7 @@ export function IncidentDrawer({
       onClick={onClose}
     >
       <div
+        ref={drawerRef}
         role="dialog"
         aria-modal="true"
         aria-label={detail ? detail.title_ru : "Карточка инцидента"}
@@ -252,6 +321,7 @@ export function IncidentDrawer({
             </div>
 
             <button
+              ref={closeBtnRef}
               type="button"
               onClick={onClose}
               aria-label="Закрыть карточку"

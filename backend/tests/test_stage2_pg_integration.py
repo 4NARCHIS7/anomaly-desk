@@ -75,11 +75,11 @@ async def test_live_base_analytics_scan_enriches_all_6_incidents_idempotently() 
             )
             assert any(e["event_type"] == "dimension_remeasure" for e in kol_ledger["ops_events"])
 
-            # 2. Defective size L: buyout driver + 6 Russian negative reviews
+            # 2. Defective size L: buyout driver + Russian negative reviews in closed cohort window
             def_ledger = by_key["base:defective_size_l:2026-11-30"].fact_ledger_json
             assert def_ledger is not None
             assert def_ledger["shapley"]["dominant_driver"] == "buyout_rate"
-            assert len(def_ledger["quotes"]) >= 6
+            assert len(def_ledger["quotes"]) >= 5
 
             # 3. Ozon Khorugvino: negative net profit + exact 0.00 reconciliation
             oz_ledger = by_key["base:ozon_auto_promo_loc_drop:2026-12-16"].fact_ledger_json

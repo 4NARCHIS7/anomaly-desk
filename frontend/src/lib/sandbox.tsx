@@ -10,17 +10,11 @@ import {
 } from "react";
 import { createSandbox, deleteCurrentSandbox } from "../api/client";
 import type { CreateSandboxResponse } from "../api/types";
+import { parseStoredSandboxSession, type SandboxSession } from "./sandboxStorage";
+
+export type { SandboxSession } from "./sandboxStorage";
 
 const STORAGE_KEY = "anomalydesk.sandbox.v1";
-
-export interface SandboxSession {
-  sandboxId: string;
-  token: string;
-  expiresAt: string;
-  ttlMinutes: number;
-  maxCsvBytes: number;
-  maxCsvRows: number;
-}
 
 interface SandboxContextValue {
   session: SandboxSession | null;
@@ -38,22 +32,11 @@ function loadStoredSession(): SandboxSession | null {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (
-      typeof parsed !== "object" ||
-      parsed === null ||
-      typeof (parsed as SandboxSession).token !== "string" ||
-      typeof (parsed as SandboxSession).expiresAt !== "string"
-    ) {
-      return null;
-    }
-    const candidate = parsed as SandboxSession;
-    const expMs = Date.parse(candidate.expiresAt);
-    if (Number.isNaN(expMs) || expMs <= Date.now() + 5_000) {
+    const valid = parseStoredSandboxSession(raw);
+    if (valid === null) {
       window.localStorage.removeItem(STORAGE_KEY);
-      return null;
     }
-    return candidate;
+    return valid;
   } catch {
     return null;
   }
@@ -87,6 +70,7 @@ export function SandboxProvider({ children }: { children: ReactNode }) {
   const [isCreating, setIsCreating] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const inflightRef = useRef<Promise<SandboxSession> | null>(null);
+  const deletingRef = useRef(false);
 
   useEffect(() => {
     if (!session) return;
@@ -106,11 +90,14 @@ export function SandboxProvider({ children }: { children: ReactNode }) {
       const tokenToDelete = session?.token ?? null;
       setSession(null);
       persistSession(null);
-      if ((options?.remote ?? true) && tokenToDelete) {
+      if ((options?.remote ?? true) && tokenToDelete && !deletingRef.current) {
+        deletingRef.current = true;
         try {
           await deleteCurrentSandbox(tokenToDelete);
         } catch {
           // Best-effort cleanup if sandbox already expired or network unavailable
+        } finally {
+          deletingRef.current = false;
         }
       }
     },

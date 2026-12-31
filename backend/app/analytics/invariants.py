@@ -168,25 +168,25 @@ def ops_record_from_mapping(
         sku_code=sku_code or str(row["sku_code"]),
         size_code=str(row["size_code"]),
         warehouse_code=str(row["warehouse_code"]),
-        orders_count=int(row["orders_count"]),
-        buyouts_est_count=int(row["buyouts_est_count"]),
-        returns_count=int(row["returns_count"]),
-        orders_revenue_rub=q2(Decimal(str(row["orders_revenue_rub"]))),
-        net_sales_rub=q2(Decimal(str(row["net_sales_rub"]))),
-        cogs_rub=q2(Decimal(str(row["cogs_rub"]))),
-        logistics_rub=q2(Decimal(str(row["logistics_rub"]))),
-        storage_rub=q2(Decimal(str(row["storage_rub"]))),
-        commission_rub=q2(Decimal(str(row["commission_rub"]))),
-        fines_rub=q2(Decimal(str(row["fines_rub"]))),
-        ad_spend_rub=q2(Decimal(str(row["ad_spend_rub"]))),
-        tax_est_rub=q2(Decimal(str(row["tax_est_rub"]))),
-        stock_qty=int(row["stock_qty"]),
-        is_oos=bool(row["is_oos"]),
+        orders_count=int(row.get("orders_count") or 0),
+        buyouts_est_count=int(row.get("buyouts_est_count") or 0),
+        returns_count=int(row.get("returns_count") or 0),
+        orders_revenue_rub=q2(Decimal(str(row.get("orders_revenue_rub") or "0"))),
+        net_sales_rub=q2(Decimal(str(row.get("net_sales_rub") or "0"))),
+        cogs_rub=q2(Decimal(str(row.get("cogs_rub") or "0"))),
+        logistics_rub=q2(Decimal(str(row.get("logistics_rub") or "0"))),
+        storage_rub=q2(Decimal(str(row.get("storage_rub") or "0"))),
+        commission_rub=q2(Decimal(str(row.get("commission_rub") or "0"))),
+        fines_rub=q2(Decimal(str(row.get("fines_rub") or "0"))),
+        ad_spend_rub=q2(Decimal(str(row.get("ad_spend_rub") or "0"))),
+        tax_est_rub=q2(Decimal(str(row.get("tax_est_rub") or "0"))),
+        stock_qty=int(row.get("stock_qty") or 0),
+        is_oos=bool(row.get("is_oos") or False),
         localization_index=q4(Decimal(str(loc))) if loc is not None else None,
         measured_volume_l=q3(Decimal(str(vol))) if vol is not None else None,
-        drr_pct=q4(Decimal(str(row["drr_pct"]))),
-        avg_price_rub=q2(Decimal(str(row["avg_price_rub"]))),
-        discount_pct=q4(Decimal(str(row["discount_pct"]))),
+        drr_pct=q4(Decimal(str(row.get("drr_pct") or "0"))),
+        avg_price_rub=q2(Decimal(str(row.get("avg_price_rub") or "0"))),
+        discount_pct=q4(Decimal(str(row.get("discount_pct") or "0"))),
         is_overridden=bool(row.get("is_overridden", False)),
     )
 
@@ -212,10 +212,23 @@ def evaluate_inv1_margin_breach(
     ops_rows: Sequence[OpsRecord],
     skus: Mapping[str, SkuMeta],
 ) -> list[InvariantFinding]:
-    """INV-1: net_margin < floor (5%) or negative unit economics on (channel, sku, warehouse)."""
+    """INV-1: net_margin < floor (5%) or non-OOS zero-sales cash burn on (ch, sku, wh)."""
     by_slice: dict[tuple[str, str, str], dict[date, list[OpsRecord]]] = {}
     for r in ops_rows:
-        if r.is_oos or r.net_sales_rub <= ZERO:
+        if r.is_oos:
+            continue
+        sku = skus.get(r.sku_code)
+        if sku is None:
+            continue
+        # Exclude rows whose primary cause is price < COGS (handled by INV-5) BEFORE aggregation
+        if r.orders_count > 0 and r.avg_price_rub < sku.cogs_rub:
+            continue
+        # Skip completely empty zero-activity rows
+        if (
+            r.net_sales_rub <= ZERO
+            and r.orders_count == 0
+            and (r.logistics_rub + r.storage_rub + r.fines_rub + r.ad_spend_rub) <= ZERO
+        ):
             continue
         by_slice.setdefault((r.channel_code, r.sku_code, r.warehouse_code), {}).setdefault(
             r.op_date, []
@@ -223,30 +236,21 @@ def evaluate_inv1_margin_breach(
 
     findings: list[InvariantFinding] = []
     for (ch, sku_code, wh), by_date in sorted(by_slice.items()):
-        sku = skus.get(sku_code)
-        if sku is None:
-            continue
-
         breach_dates: list[date] = []
         for d, day_rows in sorted(by_date.items()):
-            # Exclude rows whose primary cause is price < COGS (handled by INV-5)
-            if all(r.avg_price_rub < sku.cogs_rub for r in day_rows):
-                continue
             tot = aggregate_pnl([r.to_pnl_row() for r in day_rows])
-            if tot.net_margin_pct is not None and tot.net_margin_pct < INV1_MARGIN_FLOOR:
+            is_low_margin = (
+                tot.net_margin_pct is not None and tot.net_margin_pct < INV1_MARGIN_FLOOR
+            )
+            is_zero_sales_burn = tot.net_sales_rub <= ZERO and tot.net_profit_rub < ZERO
+            if is_low_margin or is_zero_sales_burn:
                 breach_dates.append(d)
 
         if not breach_dates:
             continue
 
         p_start, p_end = _trailing_contiguous_dates(breach_dates)
-        window_rows = [
-            r
-            for d, rows in by_date.items()
-            if p_start <= d <= p_end
-            for r in rows
-            if r.avg_price_rub >= sku.cogs_rub
-        ]
+        window_rows = [r for d, rows in by_date.items() if p_start <= d <= p_end for r in rows]
         if not window_rows:
             continue
         # Require at least 2 days OR negative net profit (allows 1-day critical sandbox overrides)
@@ -303,10 +307,12 @@ def evaluate_inv2_dimensions_or_logistics(
     ops_rows: Sequence[OpsRecord],
     skus: Mapping[str, SkuMeta],
 ) -> list[InvariantFinding]:
-    """INV-2: measured_volume_l > +15% vs declared OR logistics/unit > 1.35x baseline."""
+    """INV-2: measured_volume_l > +15%, logistics/unit > 1.35x baseline, or storage/fines spike."""
     by_slice: dict[tuple[str, str, str], list[OpsRecord]] = {}
     for r in ops_rows:
-        if r.is_oos or r.orders_count <= 0:
+        if r.is_oos:
+            continue
+        if r.orders_count <= 0 and r.storage_rub <= ZERO and r.fines_rub <= ZERO:
             continue
         by_slice.setdefault((r.channel_code, r.sku_code, r.warehouse_code), []).append(r)
 
@@ -321,61 +327,85 @@ def evaluate_inv2_dimensions_or_logistics(
             by_date.setdefault(r.op_date, []).append(r)
 
         ordered_dates = sorted(by_date.keys())
+        order_dates = [d for d in ordered_dates if sum(r.orders_count for r in by_date[d]) > 0]
         daily_log_per_unit: dict[date, Decimal] = {}
         daily_max_vol: dict[date, Decimal | None] = {}
-        daily_min_loc: dict[date, Decimal | None] = {}
+        daily_storage_total: dict[date, Decimal] = {}
+        daily_fines_total: dict[date, Decimal] = {}
 
         for d in ordered_dates:
             day_rows = by_date[d]
             total_orders = sum(r.orders_count for r in day_rows)
-            total_log = sum((r.logistics_rub for r in day_rows), ZERO)
-            daily_log_per_unit[d] = q2(total_log / Decimal(total_orders))
+            if total_orders > 0:
+                total_log = sum((r.logistics_rub for r in day_rows), ZERO)
+                daily_log_per_unit[d] = q2(total_log / Decimal(total_orders))
             vols = [r.measured_volume_l for r in day_rows if r.measured_volume_l is not None]
             daily_max_vol[d] = max(vols) if vols else None
-            locs = [r.localization_index for r in day_rows if r.localization_index is not None]
-            daily_min_loc[d] = min(locs) if locs else None
+            daily_storage_total[d] = sum((r.storage_rub for r in day_rows), ZERO)
+            daily_fines_total[d] = sum((r.fines_rub for r in day_rows), ZERO)
 
-        # Baseline logistics/unit from earliest 45% (at least 14 days when available)
-        baseline_cutoff = max(1, min(28, len(ordered_dates) // 2))
-        baseline_log_vals = [daily_log_per_unit[d] for d in ordered_dates[:baseline_cutoff]]
-        base_log_per_unit = q2(decimal_median(baseline_log_vals))
+        # Baseline logistics/unit from earliest 45% (require >= 4 days to avoid 1-day noise)
+        baseline_cutoff = max(1, min(28, len(order_dates) // 2))
+        baseline_log_vals = [daily_log_per_unit[d] for d in order_dates[:baseline_cutoff]]
+        has_valid_log_baseline = len(baseline_log_vals) >= 4
+        base_log_per_unit = (
+            q2(decimal_median(baseline_log_vals)) if has_valid_log_baseline else ZERO
+        )
 
-        vol_breach_dates: list[date] = []
-        log_breach_dates: list[date] = []
+        storage_base_cutoff = max(1, min(28, len(ordered_dates) // 2))
+        base_storage_daily_vals = [
+            daily_storage_total[d] for d in ordered_dates[:storage_base_cutoff]
+        ]
+        base_storage_daily = (
+            q2(decimal_median(base_storage_daily_vals))
+            if len(base_storage_daily_vals) >= 4
+            else ZERO
+        )
+        base_storage_per_row_vals = [
+            r.storage_rub for d in ordered_dates[:storage_base_cutoff] for r in by_date[d]
+        ]
+        base_storage_per_row = (
+            q2(decimal_median(base_storage_per_row_vals)) if base_storage_per_row_vals else ZERO
+        )
+
+        vol_breach_dates: set[date] = set()
+        log_breach_dates: set[date] = set()
+        zero_order_fee_dates: set[date] = set()
 
         for d in ordered_dates:
             mvol = daily_max_vol[d]
             if mvol is not None and sku.declared_volume_l > ZERO:
                 vol_delta = (mvol - sku.declared_volume_l) / sku.declared_volume_l
                 if vol_delta > INV2_VOLUME_DELTA_PCT:
-                    vol_breach_dates.append(d)
-            if base_log_per_unit > ZERO:
+                    vol_breach_dates.add(d)
+            if d in daily_log_per_unit and has_valid_log_baseline and base_log_per_unit > ZERO:
                 ratio = daily_log_per_unit[d] / base_log_per_unit
                 if ratio > INV2_LOGISTICS_RATIO:
-                    log_breach_dates.append(d)
+                    log_breach_dates.add(d)
+            # Flag storage/fines spikes even on zero-order days
+            if d not in daily_log_per_unit:
+                storage_spike = base_storage_daily > ZERO and daily_storage_total[
+                    d
+                ] > base_storage_daily * Decimal("2")
+                if daily_fines_total[d] > ZERO or storage_spike:
+                    zero_order_fee_dates.add(d)
 
-        combined_dates = sorted(set(vol_breach_dates) | set(log_breach_dates))
+        combined_dates = sorted(vol_breach_dates | log_breach_dates | zero_order_fee_dates)
         if not combined_dates:
             continue
 
         p_start, p_end = _trailing_contiguous_dates(combined_dates)
         window_rows = [r for d in ordered_dates if p_start <= d <= p_end for r in by_date[d]]
-        base_storage_per_row_vals = [
-            r.storage_rub for d in ordered_dates[:baseline_cutoff] for r in by_date[d]
-        ]
-        base_storage_per_row = (
-            q2(decimal_median(base_storage_per_row_vals)) if base_storage_per_row_vals else ZERO
-        )
 
-        # Exact excess logistics + storage + fines vs baseline unit logistics
+        # Exact excess logistics + storage + fines vs baseline unit logistics (keep honest sign!)
         extra_cost = ZERO
         for r in window_rows:
-            expected_log = q2(Decimal(r.orders_count) * base_log_per_unit)
-            extra_cost += (
-                (r.logistics_rub - expected_log)
-                + max(ZERO, r.storage_rub - base_storage_per_row)
-                + r.fines_rub
-            )
+            if has_valid_log_baseline and r.orders_count > 0:
+                expected_log = q2(Decimal(r.orders_count) * base_log_per_unit)
+                log_excess = r.logistics_rub - expected_log
+            else:
+                log_excess = ZERO
+            extra_cost += log_excess + max(ZERO, r.storage_rub - base_storage_per_row) + r.fines_rub
         extra_cost = q2(extra_cost)
 
         cur_orders = sum(r.orders_count for r in window_rows)
@@ -394,7 +424,8 @@ def evaluate_inv2_dimensions_or_logistics(
             if max_vol is not None and sku.declared_volume_l > ZERO
             else None
         )
-        is_phantom_dims = bool(vol_breach_dates)
+        # Check vol_breach_dates strictly INSIDE [p_start, p_end] (no stale historical phantom dims)
+        is_phantom_dims = any(p_start <= d <= p_end for d in vol_breach_dates)
         kind = (
             AnomalyKind.PHANTOM_DIMENSIONS if is_phantom_dims else AnomalyKind.AUTO_PROMO_LOC_DROP
         )
@@ -403,12 +434,15 @@ def evaluate_inv2_dimensions_or_logistics(
             if is_phantom_dims
             else ProposedAction.DRAFT_PRICE_STOPLIST_AND_TASK
         )
-        title = (
-            f"Фантомные габариты ({_wh_ru(wh)}): {sku_code} "
-            f"({sku.declared_volume_l:.1f} л → {max_vol:.1f} л)"
-            if is_phantom_dims and max_vol is not None
-            else f"Скачок логистики ({_wh_ru(wh)}): {sku_code} ({log_ratio:.2f}× от базы)"
-        )
+        if is_phantom_dims and max_vol is not None:
+            title = (
+                f"Фантомные габариты ({_wh_ru(wh)}): {sku_code} "
+                f"({sku.declared_volume_l:.1f} л → {max_vol:.1f} л)"
+            )
+        elif any(p_start <= d <= p_end for d in log_breach_dates):
+            title = f"Скачок логистики ({_wh_ru(wh)}): {sku_code} ({log_ratio:.2f}× от базы)"
+        else:
+            title = f"Штрафы/хранение без заказов ({_wh_ru(wh)}): {sku_code}"
         findings.append(
             InvariantFinding(
                 invariant_code="INV-2",
@@ -424,7 +458,7 @@ def evaluate_inv2_dimensions_or_logistics(
                 period_start=p_start,
                 period_end=p_end,
                 title_ru=title,
-                estimated_impact_rub=q2(-abs(extra_cost)),
+                estimated_impact_rub=q2(-extra_cost),
                 is_abstention=False,
                 metrics={
                     "declared_volume_l": sku.declared_volume_l,
@@ -538,20 +572,8 @@ def evaluate_inv4_buyout_cohort_drop(
 
         ch, sku_code, size_code, wh = grain
         p_start = min(c.order_cohort_week for c in dropped)
-        # Extend period_end to the latest observed op_date for that grain or cohort week + 6d
-        grain_dates = [
-            r.op_date
-            for r in ops_rows
-            if r.channel_code == ch
-            and r.sku_code == sku_code
-            and r.size_code == size_code
-            and r.warehouse_code == wh
-        ]
-        p_end = (
-            max(grain_dates)
-            if grain_dates
-            else max(c.order_cohort_week for c in dropped) + timedelta(days=6)
-        )
+        # Strictly bound period_end to the affected closed cohorts (no healthy/open trailing weeks)
+        p_end = max(c.order_cohort_week for c in dropped) + timedelta(days=6)
 
         total_ordered = sum(c.ordered_units for c in dropped)
         total_buyouts = sum(c.settled_buyout_units for c in dropped)
@@ -560,16 +582,16 @@ def evaluate_inv4_buyout_cohort_drop(
         )
         drop_pp = q4(current_rate - baseline_rate)  # Negative value, e.g. -0.2400
 
-        # Estimate lost net sales across the full dropped span from daily_ops when present
-        matching_ops = [
+        # Estimate lost net revenue strictly inside [p_start, p_end]
+        grain_ops = [
             r
             for r in ops_rows
             if r.channel_code == ch
             and r.sku_code == sku_code
             and r.size_code == size_code
             and r.warehouse_code == wh
-            and r.op_date >= p_start
         ]
+        matching_ops = [r for r in grain_ops if p_start <= r.op_date <= p_end]
         if matching_ops:
             lost_sales = q2(
                 sum(
@@ -585,6 +607,27 @@ def evaluate_inv4_buyout_cohort_drop(
                 q2(decimal_median(price_by_grain[grain])) if grain in price_by_grain else ZERO
             )
             lost_sales = q2(Decimal(total_ordered) * abs(drop_pp) * med_price)
+
+        # Convert lost revenue into honest marginal profit loss using baseline contribution ratio
+        # (excludes avoided COGS, commission & tax on returned/unbought units).
+        baseline_ops = [r for r in grain_ops if r.op_date < p_start and not r.is_oos]
+        econ_source = baseline_ops if baseline_ops else matching_ops
+        econ_tot = aggregate_pnl([r.to_pnl_row() for r in econ_source]) if econ_source else None
+        if econ_tot is not None and econ_tot.net_sales_rub > ZERO:
+            contrib = (
+                econ_tot.net_sales_rub
+                - econ_tot.cogs_rub
+                - econ_tot.commission_rub
+                - econ_tot.tax_est_rub
+            )
+            ratio = max(ZERO, min(Decimal("1"), q4(contrib / econ_tot.net_sales_rub)))
+            contrib_ratio: Decimal | None = ratio
+            est_impact = q2(-lost_sales * ratio)
+            impact_basis = "marginal_profit"
+        else:
+            contrib_ratio = None
+            est_impact = q2(-lost_sales)
+            impact_basis = "lost_net_sales"
 
         findings.append(
             InvariantFinding(
@@ -603,12 +646,15 @@ def evaluate_inv4_buyout_cohort_drop(
                 title_ru=(
                     f"Битая партия размера {size_code}: провал выкупа {sku_code} на {_wh_ru(wh)}"
                 ),
-                estimated_impact_rub=q2(-abs(lost_sales)),
+                estimated_impact_rub=est_impact,
                 is_abstention=False,
                 metrics={
                     "baseline_buyout_rate": baseline_rate,
                     "current_buyout_rate": current_rate,
                     "buyout_drop_pp": drop_pp,
+                    "lost_net_sales_rub": q2(-lost_sales),
+                    "contribution_margin_ratio": contrib_ratio,
+                    "impact_basis": impact_basis,
                     "closed_cohorts_affected": len(dropped),
                     "ordered_units_affected": total_ordered,
                     "row_count": len(dropped),
@@ -704,19 +750,21 @@ def evaluate_inv6_margin_drift_4w(
         if len(valid_weeks) < 5:
             continue
 
-        # Examine trailing 5 weeks: baseline week w0 -> w1 -> w2 -> w3 -> w4
+        # Examine trailing 5 CONTIGUOUS weeks: baseline w0 -> w1 -> w2 -> w3 -> w4 (exactly 28d)
         trailing = valid_weeks[-5:]
-        week_margins: list[tuple[date, Decimal]] = []
+        if (trailing[-1] - trailing[0]).days != 28:
+            continue
+        week_stats: list[tuple[date, Decimal, Decimal]] = []
         for wk in trailing:
             tot = aggregate_pnl([r.to_pnl_row() for r in by_week[wk]])
             if tot.net_margin_pct is not None:
-                week_margins.append((wk, tot.net_margin_pct))
+                week_stats.append((wk, tot.net_margin_pct, tot.net_sales_rub))
 
-        if len(week_margins) < 5:
+        if len(week_stats) < 5:
             continue
 
-        _start_wk, start_margin = week_margins[0]
-        _end_wk, end_margin = week_margins[-1]
+        _start_wk, start_margin, _start_sales = week_stats[0]
+        _end_wk, end_margin, _end_sales = week_stats[-1]
         drift_pp = q4(end_margin - start_margin)
         if drift_pp >= INV6_MARGIN_DRIFT_4W:
             continue
@@ -724,15 +772,23 @@ def evaluate_inv6_margin_drift_4w(
         # Require gradual monotonic/stepwise erosion (at least 3 of 4 week-over-week steps negative)
         neg_steps = sum(
             1
-            for i in range(1, len(week_margins))
-            if week_margins[i][1] < week_margins[i - 1][1] - Decimal("0.0050")
+            for i in range(1, len(week_stats))
+            if week_stats[i][1] < week_stats[i - 1][1] - Decimal("0.0050")
         )
         if neg_steps < 3:
             continue
 
         drift_rows = [r for wk in trailing[1:] for r in by_week[wk]]
-        drift_sales = sum((r.net_sales_rub for r in drift_rows), ZERO)
-        est_loss = q2(drift_sales * drift_pp)  # Negative value
+        # Cumulative weekly margin loss (avoids inflating earlier weeks with final drift_pp)
+        est_loss = q2(
+            sum(
+                (
+                    wk_sales * (wk_margin - start_margin)
+                    for _wk, wk_margin, wk_sales in week_stats[1:]
+                ),
+                ZERO,
+            )
+        )
         p_start = trailing[1]
         p_end = max(r.op_date for r in drift_rows)
 
@@ -911,7 +967,16 @@ def detect_rf_invariants(
         f6 = inv6_by_slice.get(key)
         if f6 is not None:
             merged_inv6_slices.add(key)
-            merged_metrics = {**f6.metrics, **f5.metrics}
+            f5_impact = f5.estimated_impact_rub or ZERO
+            f6_impact = f6.estimated_impact_rub or ZERO
+            # INV-5 (price < COGS) and INV-6 (price >= COGS) operate on disjoint rows: exact sum
+            combined_impact = q2(f5_impact + f6_impact)
+            merged_metrics = {
+                **f6.metrics,
+                **f5.metrics,
+                "inv5_below_cogs_loss_rub": f5_impact,
+                "inv6_drift_loss_rub": f6_impact,
+            }
             consolidated.append(
                 InvariantFinding(
                     invariant_code="INV-5",
@@ -929,7 +994,7 @@ def detect_rf_invariants(
                     title_ru=(
                         f"Кривой B2B/1С-прайс: дрейф скидок 4 нед. и цена {f5.sku_code} ниже COGS"
                     ),
-                    estimated_impact_rub=f5.estimated_impact_rub,
+                    estimated_impact_rub=combined_impact,
                     is_abstention=False,
                     metrics=merged_metrics,
                 )

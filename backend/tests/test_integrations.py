@@ -202,13 +202,58 @@ def test_telegram_card_callback_budget_and_abstention_safety() -> None:
 
 
 def test_telegram_webhook_secret_verification() -> None:
-    prod_no_secret = Settings(app_env="production", telegram_webhook_secret=SecretStr(""))
+    prod_no_secret = Settings(
+        app_env="production",
+        telegram_webhook_secret=SecretStr(""),
+        webhook_hmac_secret=SecretStr("prod-test-hmac-secret-32-bytes!!"),
+    )
     assert verify_webhook_secret_token(provided_header="anything", settings=prod_no_secret) is False
 
-    with_secret = Settings(app_env="production", telegram_webhook_secret=SecretStr("sec-123"))
+    with_secret = Settings(
+        app_env="production",
+        telegram_webhook_secret=SecretStr("sec-123"),
+        webhook_hmac_secret=SecretStr("prod-test-hmac-secret-32-bytes!!"),
+    )
     assert verify_webhook_secret_token(provided_header="sec-123", settings=with_secret) is True
     assert verify_webhook_secret_token(provided_header="wrong", settings=with_secret) is False
     assert verify_webhook_secret_token(provided_header=None, settings=with_secret) is False
+
+    # Fail-closed WEBHOOK_HMAC_SECRET in production (P1-3)
+    for bad_hmac in ("", "   ", "dev-only-webhook-secret"):
+        with pytest.raises(ValueError, match="WEBHOOK_HMAC_SECRET"):
+            Settings(app_env="production", webhook_hmac_secret=SecretStr(bad_hmac))
+
+
+def test_ssrf_port_control_chars_and_ip_pinning() -> None:
+    from backend.app.integrations.webhooks import _build_pinned_request_target
+
+    for bad_url in (
+        "https://hooks.example.com:8443/hook",
+        "https://hooks.example.com:22/hook",
+        "https://hooks.example.com/hook\r\nX-Injected: 1",
+        "https://hooks.example.com/hook\x00",
+        "https://hooks.example.com/a b",
+    ):
+        with pytest.raises(WebhookSecurityError):
+            validate_allowlisted_url(
+                bad_url,
+                allowed_hosts=("hooks.example.com",),
+                resolver=lambda _h, _p: ["93.184.216.34"],
+            )
+
+    pinned_url, host_hdr, sni_host = _build_pinned_request_target(
+        "https://hooks.example.com/in?a=1", "93.184.216.34"
+    )
+    assert pinned_url == "https://93.184.216.34:443/in?a=1"
+    assert host_hdr == "hooks.example.com"
+    assert sni_host == "hooks.example.com"
+
+    pinned_v6, host_v6, sni_v6 = _build_pinned_request_target(
+        "https://hooks.example.com/in", "2606:2800:220:1:248:1893:25c8:1946"
+    )
+    assert pinned_v6 == "https://[2606:2800:220:1:248:1893:25c8:1946]:443/in"
+    assert host_v6 == "hooks.example.com"
+    assert sni_v6 == "hooks.example.com"
 
 
 def test_sse_hub_strictly_isolates_sandboxes_and_enforces_capacity() -> None:

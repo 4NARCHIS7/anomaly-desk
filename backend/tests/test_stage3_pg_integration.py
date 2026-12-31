@@ -178,6 +178,7 @@ async def test_live_warm_cache_retry_fallback_prod_lock_and_rate_limit() -> None
                 app_env="production",
                 llm_provider="deepseek",
                 llm_api_key=SecretStr("sk-dummy"),
+                webhook_hmac_secret=SecretStr("prod-test-hmac-secret-32-bytes!!"),
             )
             prod_res = await explain_anomaly(
                 session,
@@ -386,7 +387,7 @@ async def test_live_api_explain_idor_test_verifier_and_eval_report() -> None:
         rep = await client.get("/api/v1/eval/report")
         assert rep.status_code == 200
         rep_body = rep.json()
-        assert rep_body["total_cases"] == 34
+        assert rep_body["total_cases"] == 38
         assert rep_body["all_gates_passed"] is True
 
 

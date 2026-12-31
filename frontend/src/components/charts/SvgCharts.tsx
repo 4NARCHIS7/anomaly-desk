@@ -214,7 +214,7 @@ export function ProfitTimeseriesChart({
         height={height}
         viewBox={`0 0 ${width} ${height}`}
         className="block select-none"
-        role="img"
+        role="group"
         aria-label="График дневной чистой прибыли, выручки и дорожек инцидентов"
         onMouseLeave={() => {
           setHoveredIdx(null);
@@ -495,6 +495,36 @@ export function ProfitTimeseriesChart({
           );
         })}
       </svg>
+
+      {/* Comfortable >=36px touch chips below SVG on mobile (<640px) */}
+      {swimlanes.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5 sm:hidden" aria-label="Инциденты на графике">
+          {swimlanes.map((sp) => {
+            const dotColor = sp.isAbstention
+              ? "#78756D"
+              : (SEVERITY_META[sp.severity]?.dot ?? "#B42318");
+            const active = selectedAnomalyId === sp.anomalyId;
+            return (
+              <button
+                key={`chip-${sp.anomalyId}`}
+                type="button"
+                onClick={() => onSelectAnomaly(sp.anomalyId)}
+                className={`inline-flex min-h-[36px] max-w-full items-center gap-1.5 border px-2.5 py-1 text-[11px] font-medium text-left cursor-pointer ${
+                  active
+                    ? "border-[#0D4F55] bg-[#E6EFEF] text-[#0D4F55]"
+                    : "border-[#C9C6BC] bg-white text-[#141413] hover:bg-[#ECEAE3]"
+                }`}
+              >
+                <span
+                  className="h-2 w-2 rounded-full shrink-0"
+                  style={{ backgroundColor: dotColor }}
+                />
+                <span className="truncate max-w-[200px]">{sp.title}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

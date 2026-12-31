@@ -465,13 +465,13 @@ export function IncidentsScreen({
           </div>
         </div>
 
-        {/* Column Header (Desktop) */}
-        <div className="hidden md:grid md:grid-cols-[120px_76px_minmax(0,1fr)_96px_184px_124px_20px] items-center gap-3 border-b border-[#E2E0D8] bg-[#F8F7F3] px-4 py-1.5 ml-kicker">
+        {/* Column Header (Desktop — responsive columns prevent title collapse at 768–1024px) */}
+        <div className="hidden md:grid md:grid-cols-[108px_68px_minmax(0,1fr)_116px_18px] lg:grid-cols-[108px_68px_minmax(0,1fr)_92px_118px_18px] xl:grid-cols-[120px_72px_minmax(0,1fr)_96px_176px_124px_20px] items-center gap-3 border-b border-[#E2E0D8] bg-[#F8F7F3] px-4 py-1.5 ml-kicker">
           <span>Статус</span>
           <span>Канал</span>
           <span>Инцидент / инвариант</span>
-          <span>Период</span>
-          <span>SKU / склад</span>
+          <span className="hidden lg:inline">Период</span>
+          <span className="hidden xl:inline">SKU / склад</span>
           <span className="text-right">Потери / эффект</span>
           <span aria-hidden="true" />
         </div>
@@ -519,8 +519,8 @@ export function IncidentsScreen({
                   onClick={() => onSelectAnomaly(item.id)}
                   className={`w-full text-left px-4 py-2 md:py-0 md:min-h-[42px] transition-colors cursor-pointer ${rowBg}`}
                 >
-                  {/* Desktop flat 6-col ledger row */}
-                  <div className="hidden md:grid md:grid-cols-[120px_76px_minmax(0,1fr)_96px_184px_124px_20px] items-center gap-3">
+                  {/* Desktop responsive ledger row (keeps >=376px title column at 768–1440px) */}
+                  <div className="hidden md:grid md:grid-cols-[108px_68px_minmax(0,1fr)_116px_18px] lg:grid-cols-[108px_68px_minmax(0,1fr)_92px_118px_18px] xl:grid-cols-[120px_72px_minmax(0,1fr)_96px_176px_124px_20px] items-center gap-3">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span
                         className="h-2 w-2 rounded-full shrink-0"
@@ -552,12 +552,12 @@ export function IncidentsScreen({
                       )}
                     </div>
 
-                    <span className="text-[11px] text-[#52504A] tabular-nums whitespace-nowrap">
+                    <span className="hidden lg:inline text-[11px] text-[#52504A] tabular-nums whitespace-nowrap">
                       {formatDateRangeRu(item.period_start, item.period_end)}
                     </span>
 
                     <span
-                      className="text-[11px] text-[#52504A] truncate"
+                      className="hidden xl:inline text-[11px] text-[#52504A] truncate"
                       title={
                         item.warehouse_code
                           ? `${item.sku_code ?? "—"} · ${formatWarehouseRu(item.warehouse_code)}`

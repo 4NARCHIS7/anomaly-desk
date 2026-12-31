@@ -5,7 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -60,6 +60,17 @@ class Settings(BaseSettings):
     sandbox_max_active: int = Field(default=25, ge=1, le=100)
     sandbox_max_csv_bytes: int = Field(default=2_097_152, ge=1024, le=10_485_760)
     sandbox_max_csv_rows: int = Field(default=10_000, ge=10, le=100_000)
+
+    @model_validator(mode="after")
+    def _validate_production_secrets(self) -> Settings:
+        """Fail closed when critical HMAC secret is unset or uses the dev default in production."""
+        if self.app_env == "production":
+            hmac_secret = self.webhook_hmac_secret.get_secret_value().strip()
+            if not hmac_secret or hmac_secret == "dev-only-webhook-secret":
+                raise ValueError(
+                    "WEBHOOK_HMAC_SECRET must be set to a non-default secret in production."
+                )
+        return self
 
     @property
     def allowed_webhook_host_list(self) -> tuple[str, ...]:

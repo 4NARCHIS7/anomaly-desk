@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import ipaddress
@@ -11,7 +12,7 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 from sqlalchemy import select
@@ -110,14 +111,21 @@ def validate_allowlisted_url(
     allow_http: bool = False,
     resolver: DnsResolver | None = None,
 ) -> tuple[str, list[str]]:
-    """Enforce strict allowlist + HTTPS + no-userinfo + DNS private/loopback IP blocking."""
+    """Enforce strict allowlist + HTTPS + port {443} + no-control-chars + DNS IP blocking."""
     if not allowed_hosts:
         raise WebhookSecurityError(
             "Outbound webhooks are disabled (WEBHOOK_ALLOWED_HOSTS is empty); "
             "use local inspector_sink."
         )
 
-    parsed = urlsplit(url.strip())
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in url):
+        raise WebhookSecurityError("Webhook URL contains forbidden control characters.")
+
+    cleaned_url = url.strip()
+    if not cleaned_url or any(ch.isspace() for ch in cleaned_url):
+        raise WebhookSecurityError("Webhook URL contains forbidden whitespace.")
+
+    parsed = urlsplit(cleaned_url)
     scheme = parsed.scheme.lower()
     allowed_schemes = ("https", "http") if allow_http else ("https",)
     if scheme not in allowed_schemes:
@@ -137,7 +145,17 @@ def validate_allowlisted_url(
             f"Webhook host {hostname!r} is not in WEBHOOK_ALLOWED_HOSTS allowlist."
         )
 
-    port = parsed.port or (443 if scheme == "https" else 80)
+    try:
+        parsed_port = parsed.port
+    except ValueError as exc:
+        raise WebhookSecurityError(f"Invalid webhook port in URL: {exc}") from exc
+
+    port = parsed_port if parsed_port is not None else (443 if scheme == "https" else 80)
+    allowed_ports = (443, 80) if allow_http else (443,)
+    if port not in allowed_ports:
+        raise WebhookSecurityError(
+            f"Disallowed webhook port {port}; allowed ports: {allowed_ports}."
+        )
 
     # Reject direct literal non-public IPs immediately before DNS
     try:
@@ -163,7 +181,52 @@ def validate_allowlisted_url(
                 f"SSRF blocked: {hostname!r} resolved to forbidden IP {ip!r}."
             )
 
-    return url.strip(), resolved_ips
+    return cleaned_url, resolved_ips
+
+
+async def validate_allowlisted_url_async(
+    url: str,
+    *,
+    allowed_hosts: tuple[str, ...],
+    allow_http: bool = False,
+    resolver: DnsResolver | None = None,
+    dns_timeout_seconds: float = 3.0,
+) -> tuple[str, list[str]]:
+    """Async wrapper running OS DNS lookup off the event loop with a hard timeout."""
+    resolve_fn = resolver or _default_dns_resolver
+
+    # Pre-validate scheme/host/port/controls before spawning DNS thread
+    def _precheck_and_resolve() -> tuple[str, list[str]]:
+        return validate_allowlisted_url(
+            url,
+            allowed_hosts=allowed_hosts,
+            allow_http=allow_http,
+            resolver=resolve_fn,
+        )
+
+    try:
+        return await asyncio.wait_for(
+            asyncio.to_thread(_precheck_and_resolve),
+            timeout=dns_timeout_seconds,
+        )
+    except TimeoutError as exc:
+        raise WebhookSecurityError(
+            f"DNS resolution timed out after {dns_timeout_seconds:.1f}s."
+        ) from exc
+
+
+def _build_pinned_request_target(validated_url: str, pinned_ip: str) -> tuple[str, str, str]:
+    """Rewrite URL authority to validated IP while returning original Host & TLS SNI hostname."""
+    parsed = urlsplit(validated_url)
+    scheme = parsed.scheme.lower()
+    hostname = (parsed.hostname or "").rstrip(".").lower()
+    default_port = 443 if scheme == "https" else 80
+    port = parsed.port if parsed.port is not None else default_port
+    host_literal = f"[{pinned_ip}]" if ":" in pinned_ip else pinned_ip
+    pinned_netloc = f"{host_literal}:{port}"
+    pinned_url = urlunsplit((scheme, pinned_netloc, parsed.path, parsed.query, ""))
+    host_header = hostname if port == default_port else f"{hostname}:{port}"
+    return pinned_url, host_header, hostname
 
 
 def _parse_optional_uuid(raw: Any) -> uuid.UUID | None:
@@ -326,9 +389,9 @@ async def deliver_webhook_job(
     if target_mode_raw != WebhookTargetMode.ALLOWLISTED_HOST.value:
         raise WebhookSecurityError(f"Unsupported webhook target_mode: {target_mode_raw!r}.")
 
-    # Self-hosted allowlisted_host mode: strict SSRF + DNS private-IP guard + no redirects
+    # Self-hosted allowlisted_host mode: strict SSRF + async DNS timeout + IP pinning
     try:
-        validated_url, _ = validate_allowlisted_url(
+        validated_url, resolved_ips = await validate_allowlisted_url_async(
             destination,
             allowed_hosts=settings.allowed_webhook_host_list,
             allow_http=settings.app_env == "test",
@@ -355,13 +418,18 @@ async def deliver_webhook_job(
         await session.commit()
         raise
 
+    pinned_url, host_header, sni_hostname = _build_pinned_request_target(
+        validated_url, resolved_ips[0]
+    )
+    pinned_headers = {**headers, "Host": host_header}
     owns_client = http_client is None
     client = http_client or httpx.AsyncClient(follow_redirects=False, timeout=5.0)
     try:
         resp = await client.post(
-            validated_url,
+            pinned_url,
             content=body_bytes,
-            headers=headers,
+            headers=pinned_headers,
+            extensions={"sni_hostname": sni_hostname},
             follow_redirects=False,
         )
     except (httpx.TimeoutException, httpx.HTTPError) as exc:

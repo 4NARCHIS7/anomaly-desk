@@ -107,8 +107,14 @@ async def test_download_sample_csv_presets(preset: str, expected_channel: str) -
 
 
 @pytest.mark.asyncio
-async def test_csv_upload_streaming_cutoff_returns_413_without_reading_unbounded_body() -> None:
-    """Verify hard 413 Payload Too Large cutoff via both Content-Length and chunked stream."""
+async def test_csv_upload_streaming_cutoff_returns_413_without_reading_unbounded_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify hard 413 Payload Too Large cutoff via Content-Length and stream (outside DB)."""
+    from contextlib import asynccontextmanager
+
+    from backend.app.api.routers import sandboxes as sandboxes_router
+
     cfg = Settings(app_env="test", sandbox_max_csv_bytes=1024)
     app = create_app(cfg)
 
@@ -122,20 +128,27 @@ async def test_csv_upload_streaming_cutoff_returns_413_without_reading_unbounded
         expires_at=datetime.now(UTC) + timedelta(minutes=30),
     )
 
-    async def _fake_session() -> Any:
-        yield None
+    session_open_events: list[str] = []
 
-    async def _fake_sandbox() -> Sandbox:
+    @asynccontextmanager
+    async def _fake_factory() -> Any:
+        session_open_events.append("enter")
+        try:
+            yield None
+        finally:
+            session_open_events.append("exit")
+
+    async def _fake_lookup(*_args: Any, **_kwargs: Any) -> Sandbox:
         return fake_sandbox
 
-    app.dependency_overrides[get_db_session] = _fake_session
-    app.dependency_overrides[get_required_sandbox] = _fake_sandbox
+    monkeypatch.setattr(sandboxes_router, "get_active_sandbox_by_token", _fake_lookup)
 
     async with (
         app.router.lifespan_context(app),
         AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client,
     ):
-        # 1. Oversized fixed payload (Content-Length fast-fail)
+        app.state.session_factory = _fake_factory
+        # 1. Oversized fixed payload (Content-Length fast-fail before opening DB session)
         resp_fixed = await client.post(
             "/api/v1/sandboxes/csv?channel_code=wb&filename=big.csv",
             content=b"a" * 1025,
@@ -143,9 +156,11 @@ async def test_csv_upload_streaming_cutoff_returns_413_without_reading_unbounded
         )
         assert resp_fixed.status_code == 413
         assert "Файл слишком большой" in resp_fixed.json()["detail"]
+        assert session_open_events == []
 
-        # 2. Chunked stream (no Content-Length) exceeding 1024 bytes -> hard stream cutoff 413
+        # 2. Chunked stream exceeding 1024 bytes -> auth session closed BEFORE reading stream
         async def _gen_chunks() -> Any:
+            assert session_open_events == ["enter", "exit"]
             for _ in range(5):
                 yield b"x" * 300
 
@@ -156,6 +171,7 @@ async def test_csv_upload_streaming_cutoff_returns_413_without_reading_unbounded
         )
         assert resp_stream.status_code == 413
         assert "превышен лимит размера CSV" in resp_stream.json()["detail"]
+        assert session_open_events == ["enter", "exit"]
 
         # 3. Empty body -> 400
         resp_empty = await client.post(
@@ -366,3 +382,47 @@ async def test_eval_report_endpoint_returns_404_when_missing_and_200_when_presen
         resp_200 = await client.get("/api/v1/eval/report")
         assert resp_200.status_code == 200
         assert resp_200.json()["all_gates_passed"] is True
+
+
+@pytest.mark.asyncio
+async def test_date_range_dos_caps_return_422() -> None:
+    """P1-1: Unbounded date ranges (e.g. 0001..9999) are rejected with HTTP 422."""
+    app = create_app(Settings(app_env="test"))
+
+    async def _fake_session() -> Any:
+        class _DummySession:
+            async def execute(self, *_args: Any, **_kwargs: Any) -> Any:
+                raise AssertionError("DB should not be queried for invalid date span")
+
+            async def scalar(self, *_args: Any, **_kwargs: Any) -> Any:
+                raise AssertionError("DB should not be queried for invalid date span")
+
+        yield _DummySession()
+
+    app.dependency_overrides[get_db_session] = _fake_session
+
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client,
+    ):
+        resp_ov = await client.get(
+            "/api/v1/overview", params={"start_date": "0001-01-01", "end_date": "9999-12-31"}
+        )
+        assert resp_ov.status_code == 422
+
+        resp_au = await client.get(
+            "/api/v1/analytics/audit",
+            params={"start_date": "0001-01-01", "end_date": "9999-12-31"},
+        )
+        assert resp_au.status_code == 422
+
+        resp_dc = await client.post(
+            "/api/v1/analytics/decompose",
+            json={
+                "baseline_start": "0001-01-01",
+                "baseline_end": "9999-12-31",
+                "current_start": "2026-12-01",
+                "current_end": "2026-12-10",
+            },
+        )
+        assert resp_dc.status_code == 422

@@ -240,9 +240,12 @@ def build_deterministic_candidate(
         cur_b = fmap.get("current_buyout_rate")
         drop_pp = fmap.get("buyout_drop_pp")
         sh_b = fmap.get("shapley_phi_buyout_rub")
+        lost_rev = fmap.get("lost_net_sales_rub")
         impact = fmap.get("estimated_impact_rub") or fmap.get("delta_net_profit_rub")
         qids, cited = _pick_quotes(evidence, max_quotes=2)
-        used_facts = [fid for fid in (base_b, cur_b, drop_pp, sh_b, impact) if fid is not None]
+        used_facts = [
+            fid for fid in (base_b, cur_b, drop_pp, sh_b, lost_rev, impact) if fid is not None
+        ]
 
         summary_parts = [
             f"По срезу {entity} зафиксировано падение выкупа закрытых когорт (INV-4)"
@@ -255,7 +258,9 @@ def build_deterministic_candidate(
         if sh_b:
             summary_parts.append(f"Вклад фактора выкупа по Shapley — {_ph(sh_b)}.")
         if impact:
-            summary_parts.append(f"Оценка влияния на прибыль — {_ph(impact)}.")
+            summary_parts.append(f"Оценка маржинального эффекта на прибыль — {_ph(impact)}.")
+        if lost_rev:
+            summary_parts.append(f"Упущенная выручка затронутых когорт — {_ph(lost_rev)}.")
         if qids:
             quote_refs = ", ".join(_ph(qid) for qid in qids)
             summary_parts.append(f"Подтверждается обращениями покупателей: {quote_refs}.")

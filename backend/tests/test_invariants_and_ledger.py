@@ -310,3 +310,141 @@ def test_fact_ledger_evidence_packet_is_deterministic_and_sha256_stable() -> Non
         f.metric == "measured_volume_l" and f.formatted_ru == "8,50\u00a0л" for f in pkt1.facts
     )
     assert all(f.formula and f.sql_filter for f in pkt1.facts)
+
+
+def test_v102_inv4_marginal_profit_inv6_cumulative_inv1_inv2_and_scanner_size_dedup() -> None:
+    """Commit 3 regressions: P1-16, P1-17, P1-18 (honest math + scanner size_code key)."""
+    from datetime import timedelta
+
+    from backend.app.analytics.scanner import _slice_key_for_finding
+
+    ops, settlements, channels, skus = _seed_inputs()
+
+    # P1-16: INV-4 restricts p_end strictly to affected closed cohorts & computes marginal profit
+    inv4 = evaluate_inv4_buyout_cohort_drop(settlements, ops)
+    assert len(inv4) == 1
+    assert inv4[0].period_start == date(2026, 11, 30)
+    assert inv4[0].period_end == date(2026, 12, 13)
+    assert inv4[0].metrics["impact_basis"] == "marginal_profit"
+    assert inv4[0].estimated_impact_rub is not None
+    lost_rev = Decimal(str(inv4[0].metrics["lost_net_sales_rub"]))
+    assert lost_rev < inv4[0].estimated_impact_rub < ZERO  # |profit loss| < |revenue loss|
+
+    # P1-17: INV-6 checks 28d continuity & computes cumulative weekly loss (no 1.8x inflation)
+    inv6 = evaluate_inv6_margin_drift_4w(ops, skus)
+    kn_inv6 = [f for f in inv6 if f.sku_code == "NT-KN-005"]
+    assert len(kn_inv6) == 1
+    assert kn_inv6[0].estimated_impact_rub == Decimal("-42325.12")
+
+    # Gap week breaks continuity -> INV-6 must NOT stitch discontinuous weeks
+    gapped_ops = [
+        r
+        for r in ops
+        if not (r.sku_code == "NT-KN-005" and date(2026, 12, 7) <= r.op_date <= date(2026, 12, 13))
+    ]
+    assert all(f.sku_code != "NT-KN-005" for f in evaluate_inv6_margin_drift_4w(gapped_ops, skus))
+
+    # INV-5 + INV-6 merge sums both disjoint losses
+    consolidated = detect_rf_invariants(ops, settlements, channels, skus, consolidate=True)
+    kn_merged = next(f for f in consolidated if f.sku_code == "NT-KN-005" and not f.is_abstention)
+    assert kn_merged.secondary_invariants == ("INV-6",)
+    assert kn_merged.estimated_impact_rub == Decimal("-53945.12")
+
+    # P1-18: INV-1 filters price < cogs BEFORE day aggregation (no false HIGH on healthy row)
+    sku_meta = {"T1": SkuMeta(1, "T1", "Test", Decimal("1000.00"), Decimal("2.000"), ("M",))}
+    mixed_day = [
+        OpsRecord(
+            op_date=date(2026, 12, 10),
+            channel_code="wb",
+            sku_code="T1",
+            size_code="M",
+            warehouse_code="koledino",
+            orders_count=10,
+            buyouts_est_count=10,
+            returns_count=0,
+            orders_revenue_rub=Decimal("40000.00"),
+            net_sales_rub=Decimal("40000.00"),
+            cogs_rub=Decimal("10000.00"),
+            logistics_rub=Decimal("2000.00"),
+            storage_rub=Decimal("200.00"),
+            commission_rub=Decimal("4000.00"),
+            fines_rub=Decimal("0.00"),
+            ad_spend_rub=Decimal("1000.00"),
+            tax_est_rub=Decimal("2000.00"),
+            stock_qty=50,
+            is_oos=False,
+            localization_index=Decimal("0.9000"),
+            measured_volume_l=Decimal("2.000"),
+            drr_pct=Decimal("0.0250"),
+            avg_price_rub=Decimal("4000.00"),
+            discount_pct=Decimal("0.0000"),
+        ),
+        OpsRecord(
+            op_date=date(2026, 12, 10),
+            channel_code="wb",
+            sku_code="T1",
+            size_code="L",
+            warehouse_code="koledino",
+            orders_count=50,
+            buyouts_est_count=50,
+            returns_count=0,
+            orders_revenue_rub=Decimal("25000.00"),
+            net_sales_rub=Decimal("25000.00"),
+            cogs_rub=Decimal("50000.00"),
+            logistics_rub=Decimal("5000.00"),
+            storage_rub=Decimal("200.00"),
+            commission_rub=Decimal("2500.00"),
+            fines_rub=Decimal("0.00"),
+            ad_spend_rub=Decimal("0.00"),
+            tax_est_rub=Decimal("0.00"),
+            stock_qty=50,
+            is_oos=False,
+            localization_index=Decimal("0.9000"),
+            measured_volume_l=Decimal("2.000"),
+            drr_pct=Decimal("0.0000"),
+            avg_price_rub=Decimal("500.00"),  # price < cogs -> INV-5 only
+            discount_pct=Decimal("0.0000"),
+        ),
+    ]
+    assert evaluate_inv1_margin_breach(mixed_day, sku_meta) == []
+
+    # P1-18: INV-2 does NOT turn savings into losses, flags zero-order fines, requires >=4d base
+    zero_order_fine = [
+        OpsRecord(
+            op_date=date(2026, 12, 1) + timedelta(days=i),
+            channel_code="wb",
+            sku_code="T1",
+            size_code="M",
+            warehouse_code="koledino",
+            orders_count=0,
+            buyouts_est_count=0,
+            returns_count=0,
+            orders_revenue_rub=ZERO,
+            net_sales_rub=ZERO,
+            cogs_rub=ZERO,
+            logistics_rub=ZERO,
+            storage_rub=Decimal("100.00"),
+            commission_rub=ZERO,
+            fines_rub=Decimal("1500.00") if i == 4 else ZERO,
+            ad_spend_rub=ZERO,
+            tax_est_rub=ZERO,
+            stock_qty=10,
+            is_oos=False,
+            localization_index=None,
+            measured_volume_l=Decimal("2.000"),
+            drr_pct=ZERO,
+            avg_price_rub=Decimal("3000.00"),
+            discount_pct=ZERO,
+        )
+        for i in range(5)
+    ]
+    inv2_fine = evaluate_inv2_dimensions_or_logistics(zero_order_fine, sku_meta)
+    assert len(inv2_fine) == 1
+    assert inv2_fine[0].estimated_impact_rub == Decimal("-1500.00")
+
+    # scanner._slice_key_for_finding separates sizes M vs L
+    f_l = inv4[0]
+    from dataclasses import replace
+
+    f_m = replace(f_l, size_code="M")
+    assert _slice_key_for_finding(f_l) != _slice_key_for_finding(f_m)

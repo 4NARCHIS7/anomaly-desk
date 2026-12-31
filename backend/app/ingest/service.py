@@ -453,25 +453,37 @@ async def confirm_quarantined_batch(
     actor: str,
     now: datetime | None = None,
 ) -> IngestBatch:
-    """Confirm a soft_quarantine batch: merge staged_rows atomically and clear staged_rows=NULL."""
+    """Confirm a soft_quarantine batch with strict lock order: sandboxes -> ingest_batches."""
     current_time = now or datetime.now(UTC)
+
+    # Read owning sandbox_id WITHOUT locking ingest_batches first (prevents AB-BA deadlock with GC)
+    owner_sandbox_id = await session.scalar(
+        select(IngestBatch.sandbox_id).where(IngestBatch.id == batch_id)
+    )
+    if owner_sandbox_id is None:
+        raise IngestBatchStateError(f"Ingest batch {batch_id} not found or has no sandbox.")
+
+    # Lock Sandbox FIRST (matches CASCADE DELETE FROM sandboxes lock order)
+    sandbox = await session.scalar(
+        select(Sandbox).where(Sandbox.id == owner_sandbox_id).with_for_update()
+    )
+    if sandbox is None:
+        raise SandboxNotFoundError(f"Sandbox {owner_sandbox_id} not found.")
+    if sandbox.status != SandboxStatus.ACTIVE.value or sandbox.expires_at <= current_time:
+        raise SandboxExpiredError(f"Sandbox {owner_sandbox_id} is expired or inactive.")
+
+    # Lock IngestBatch SECOND and re-verify ownership/status/staged_rows
     batch = await session.scalar(
         select(IngestBatch).where(IngestBatch.id == batch_id).with_for_update()
     )
-    if batch is None:
+    if batch is None or batch.sandbox_id != sandbox.id:
         raise IngestBatchStateError(f"Ingest batch {batch_id} not found.")
     if batch.status != IngestBatchStatus.SOFT_QUARANTINE.value:
         raise IngestBatchStateError(
             f"Batch {batch_id} has status {batch.status!r}, expected 'soft_quarantine'."
         )
-    if batch.sandbox_id is None or batch.staged_rows is None:
+    if batch.staged_rows is None:
         raise IngestBatchStateError(f"Batch {batch_id} has no staged_rows to confirm.")
-
-    sandbox = await session.scalar(
-        select(Sandbox).where(Sandbox.id == batch.sandbox_id).with_for_update()
-    )
-    if sandbox is None:
-        raise SandboxNotFoundError(f"Sandbox {batch.sandbox_id} not found.")
 
     merged = await _upsert_sandbox_overrides(
         session,
@@ -497,12 +509,25 @@ async def reject_quarantined_batch(
     actor: str,
     now: datetime | None = None,
 ) -> IngestBatch:
-    """Reject a soft_quarantine batch and clear staged_rows=NULL without mutating overrides."""
+    """Reject a soft_quarantine batch with strict lock order: sandboxes -> ingest_batches."""
     current_time = now or datetime.now(UTC)
+
+    owner_sandbox_id = await session.scalar(
+        select(IngestBatch.sandbox_id).where(IngestBatch.id == batch_id)
+    )
+    if owner_sandbox_id is None:
+        raise IngestBatchStateError(f"Ingest batch {batch_id} not found.")
+
+    sandbox = await session.scalar(
+        select(Sandbox).where(Sandbox.id == owner_sandbox_id).with_for_update()
+    )
+    if sandbox is None:
+        raise SandboxNotFoundError(f"Sandbox {owner_sandbox_id} not found.")
+
     batch = await session.scalar(
         select(IngestBatch).where(IngestBatch.id == batch_id).with_for_update()
     )
-    if batch is None:
+    if batch is None or batch.sandbox_id != sandbox.id:
         raise IngestBatchStateError(f"Ingest batch {batch_id} not found.")
     if batch.status != IngestBatchStatus.SOFT_QUARANTINE.value:
         raise IngestBatchStateError(

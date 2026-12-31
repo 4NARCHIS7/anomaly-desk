@@ -170,13 +170,15 @@ def decode_csv_bytes(raw_bytes: bytes) -> tuple[str, str]:
 
 
 def parse_decimal_ru(raw: str) -> Decimal:
-    """Parse standard or Russian-formatted numeric string strictly into Decimal."""
+    """Parse standard or Russian-formatted numeric string strictly into bounded Decimal."""
     cleaned = raw.strip().replace("\u00a0", "").replace(" ", "")
     for suffix in ("₽", "руб.", "руб", "RUB"):
         if cleaned.endswith(suffix):
             cleaned = cleaned[: -len(suffix)].strip()
     if not cleaned:
         raise InvalidOperation("Empty numeric string")
+    if len(cleaned) > 64:
+        raise InvalidOperation("Numeric literal exceeds max length")
     if "," in cleaned and "." not in cleaned:
         cleaned = cleaned.replace(",", ".")
     elif "," in cleaned and "." in cleaned:
@@ -185,9 +187,15 @@ def parse_decimal_ru(raw: str) -> Decimal:
             cleaned = cleaned.replace(",", "")
         else:
             cleaned = cleaned.replace(".", "").replace(",", ".")
-    value = Decimal(cleaned)
+    try:
+        value = Decimal(cleaned)
+    except (InvalidOperation, ValueError, OverflowError) as exc:
+        raise InvalidOperation(f"Invalid numeric literal: {raw!r}") from exc
     if not value.is_finite():
         raise InvalidOperation("Non-finite numeric value")
+    # Guard against absurd exponents (e.g. 1e999999) before downstream arithmetic/DB INSERT
+    if value != Decimal(0) and (value.adjusted() > 18 or value.adjusted() < -18):
+        raise InvalidOperation("Decimal exponent out of supported range")
     return value
 
 
@@ -201,11 +209,18 @@ def _parse_date(raw: str) -> date:
     raise ValueError(f"Unsupported date format: {raw!r}")
 
 
+INT32_MIN = -2_147_483_648
+INT32_MAX = 2_147_483_647
+
+
 def _parse_int(raw: str) -> int:
     dec = parse_decimal_ru(raw)
     if dec != dec.to_integral_value():
         raise ValueError(f"Expected integer, got {raw!r}")
-    return int(dec)
+    val = int(dec)
+    if val < INT32_MIN or val > INT32_MAX:
+        raise ValueError(f"Integer out of PG int32 range: {val}")
+    return val
 
 
 def _parse_bool(raw: str) -> bool:
@@ -257,11 +272,45 @@ def parse_csv_bytes(
             ],
         )
 
+    if "\x00" in decoded_text:
+        return ParsedCsvResult(
+            detected_encoding=detected_encoding,
+            file_sha256=file_sha256,
+            delimiter=",",
+            total_rows=0,
+            rows=[],
+            structural_issues=[
+                StructuralIssue(
+                    rule_code="NUL_BYTE",
+                    row_number=None,
+                    field=None,
+                    detail="CSV содержит недопустимый нулевой байт (\\x00).",
+                )
+            ],
+        )
+
     first_line = stripped.splitlines()[0]
     delimiter = _detect_delimiter(first_line)
     reader = csv.reader(io.StringIO(decoded_text), delimiter=delimiter)
 
-    raw_header = next(reader, None)
+    try:
+        raw_header = next(reader, None)
+    except csv.Error as exc:
+        return ParsedCsvResult(
+            detected_encoding=detected_encoding,
+            file_sha256=file_sha256,
+            delimiter=delimiter,
+            total_rows=0,
+            rows=[],
+            structural_issues=[
+                StructuralIssue(
+                    rule_code="MALFORMED_CSV",
+                    row_number=1,
+                    field=None,
+                    detail=f"Ошибка синтаксиса CSV в заголовке: {exc}",
+                )
+            ],
+        )
     if not raw_header:
         return ParsedCsvResult(
             detected_encoding=detected_encoding,
@@ -320,10 +369,27 @@ def parse_csv_bytes(
         )
 
     rows: list[ParsedOpsRow] = []
+    seen_grains: dict[tuple[date, str, str, str], int] = {}
     total_rows = 0
     expected_len = len(normalized_headers)
 
-    for line_no, raw_row in enumerate(reader, start=2):
+    row_iter = enumerate(reader, start=2)
+    while True:
+        try:
+            line_no, raw_row = next(row_iter)
+        except StopIteration:
+            break
+        except csv.Error as exc:
+            issues.append(
+                StructuralIssue(
+                    rule_code="MALFORMED_CSV",
+                    row_number=total_rows + 2,
+                    field=None,
+                    detail=f"Ошибка синтаксиса CSV (кавычки/разделители): {exc}",
+                )
+            )
+            break
+
         if not any(cell.strip() for cell in raw_row):
             continue
         total_rows += 1
@@ -412,6 +478,53 @@ def parse_csv_bytes(
             )
             continue
 
+        if len(sku_code) > 48:
+            issues.append(
+                StructuralIssue(
+                    rule_code="FIELD_TOO_LONG",
+                    row_number=line_no,
+                    field="sku_code",
+                    detail=f"Row {line_no} sku_code exceeds max length 48.",
+                )
+            )
+            continue
+        if len(size_code) > 16:
+            issues.append(
+                StructuralIssue(
+                    rule_code="FIELD_TOO_LONG",
+                    row_number=line_no,
+                    field="size_code",
+                    detail=f"Row {line_no} size_code exceeds max length 16.",
+                )
+            )
+            continue
+        if len(warehouse_code) > 64:
+            issues.append(
+                StructuralIssue(
+                    rule_code="FIELD_TOO_LONG",
+                    row_number=line_no,
+                    field="warehouse_code",
+                    detail=f"Row {line_no} warehouse_code exceeds max length 64.",
+                )
+            )
+            continue
+
+        grain_key = (op_date, sku_code, size_code, warehouse_code)
+        if grain_key in seen_grains:
+            issues.append(
+                StructuralIssue(
+                    rule_code="DUPLICATE_GRAIN",
+                    row_number=line_no,
+                    field="op_date,sku_code,size_code,warehouse_code",
+                    detail=(
+                        f"Дубликат зерна ({op_date.isoformat()}, {sku_code}, {size_code}, "
+                        f"{warehouse_code}): уже встречалось в строке {seen_grains[grain_key]}."
+                    ),
+                )
+            )
+            continue
+        seen_grains[grain_key] = line_no
+
         orders_count = _opt_int("orders_count")
         avg_price_rub = _opt_dec("avg_price_rub")
         if orders_count is None:
@@ -488,7 +601,7 @@ def parse_csv_bytes(
             measured_volume_l=_opt_dec("measured_volume_l"),
             drr_pct=_opt_dec("drr_pct"),
             discount_pct=_opt_dec("discount_pct"),
-            currency=row_map.get("currency", "").strip().upper() or None,
+            currency=row_map.get("currency", "").strip().upper()[:16] or None,
             vat_rate_pct=_opt_dec("vat_rate_pct"),
             override_op=override_op,
         )
