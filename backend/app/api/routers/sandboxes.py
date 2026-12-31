@@ -2,10 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Body,
+    Depends,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import ClientDisconnect
@@ -44,7 +55,13 @@ from backend.app.ingest.service import (
     reject_quarantined_batch,
 )
 from backend.app.models import Anomaly, IngestBatch, Sandbox
-from backend.app.sandbox.manager import SandboxQuotaError, create_sandbox
+from backend.app.sandbox.manager import (
+    SandboxExpiredError,
+    SandboxNotFoundError,
+    SandboxQuotaError,
+    create_sandbox,
+    get_active_sandbox_by_token,
+)
 
 router = APIRouter(prefix="/api/v1/sandboxes", tags=["sandboxes"])
 
@@ -104,12 +121,15 @@ async def create_visitor_sandbox(
 
 @router.delete("/current", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_current_sandbox(
+    request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
     sandbox: Annotated[Sandbox, Depends(get_required_sandbox)],
 ) -> Response:
-    """Cascade-delete the caller's own CoW sandbox (frees per-IP quota immediately)."""
-    await session.execute(delete(Sandbox).where(Sandbox.id == sandbox.id))
+    """Cascade-delete caller's CoW sandbox and close any active SSE queues for it."""
+    sandbox_id = sandbox.id
+    await session.execute(delete(Sandbox).where(Sandbox.id == sandbox_id))
     await session.commit()
+    request.app.state.sse_hub.close_sandbox(sandbox_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -158,13 +178,19 @@ async def simulate_sandbox_anomaly(
 )
 async def upload_sandbox_csv(
     request: Request,
-    session: Annotated[AsyncSession, Depends(get_db_session)],
-    sandbox: Annotated[Sandbox, Depends(get_required_sandbox)],
     settings: Annotated[Settings, Depends(get_settings)],
     channel_code: Annotated[ChannelCode, Query()],
+    x_sandbox_token: Annotated[str | None, Header(alias="X-Sandbox-Token")] = None,
     filename: Annotated[str, Query(min_length=1, max_length=255)] = "upload.csv",
 ) -> IngestBatchResponse:
-    """Stream raw CSV bytes with hard cutoff at SANDBOX_MAX_CSV_BYTES + 1 -> 413."""
+    """Stream raw CSV bytes outside DB transaction with hard cutoff (413) & stream timeout (408)."""
+    raw_token = x_sandbox_token.strip() if x_sandbox_token and x_sandbox_token.strip() else ""
+    if not raw_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing X-Sandbox-Token header.",
+        )
+
     max_bytes = settings.sandbox_max_csv_bytes
     size_limit_msg = (
         f"Файл слишком большой (413): превышен лимит размера CSV — "
@@ -188,10 +214,31 @@ async def upload_sandbox_csv(
                 detail=size_limit_msg,
             )
 
-    # Incremental streaming read with strict hard abort at max_bytes + 1 (chunked-safe)
-    chunks: list[bytes] = []
-    total_bytes = 0
-    try:
+    # Validate sandbox token in a short-lived DB session closed BEFORE streaming body
+    session_factory = request.app.state.session_factory
+    async with session_factory() as auth_session:
+        try:
+            auth_sandbox = await get_active_sandbox_by_token(
+                auth_session,
+                raw_token=raw_token,
+                touch=False,
+            )
+            sandbox_id = auth_sandbox.id
+        except SandboxNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid sandbox token.",
+            ) from exc
+        except SandboxExpiredError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_410_GONE,
+                detail="Sandbox session has expired or is inactive.",
+            ) from exc
+
+    # Incremental streaming read with strict hard abort at max_bytes + 1 and total timeout
+    async def _read_body_bounded() -> bytes:
+        chunks: list[bytes] = []
+        total_bytes = 0
         async for chunk in request.stream():
             total_bytes += len(chunk)
             if total_bytes > max_bytes:
@@ -200,49 +247,68 @@ async def upload_sandbox_csv(
                     detail=size_limit_msg,
                 )
             chunks.append(chunk)
+        return b"".join(chunks)
+
+    try:
+        raw_bytes = await asyncio.wait_for(_read_body_bounded(), timeout=15.0)
+    except TimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_408_REQUEST_TIMEOUT,
+            detail="Таймаут чтения тела CSV-запроса (15 сек).",
+        ) from exc
     except ClientDisconnect as exc:
         raise HTTPException(
             status_code=499,
             detail="Соединение разорвано до завершения загрузки CSV.",
         ) from exc
 
-    raw_bytes = b"".join(chunks)
     if not raw_bytes:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Пустой CSV-файл: тело запроса не содержит данных.",
         )
 
-    try:
-        result = await ingest_sandbox_csv(
-            session,
-            sandbox_id=sandbox.id,
-            channel_code=channel_code,
-            filename=filename,
-            raw_bytes=raw_bytes,
-            settings=settings,
+    async with session_factory() as session:
+        try:
+            result = await ingest_sandbox_csv(
+                session,
+                sandbox_id=sandbox_id,
+                channel_code=channel_code,
+                filename=filename,
+                raw_bytes=raw_bytes,
+                settings=settings,
+            )
+        except SandboxNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid sandbox token.",
+            ) from exc
+        except SandboxExpiredError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_410_GONE,
+                detail="Sandbox session has expired or is inactive.",
+            ) from exc
+        except CsvQuotaError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=str(exc),
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+
+        if result.batch.status == IngestBatchStatus.ACCEPTED.value and not result.is_duplicate:
+            await run_analytics_scan(session, sandbox_id=sandbox_id, persist=True)
+
+        await session.commit()
+        anomalies = await _load_sandbox_anomaly_items(session, sandbox_id=sandbox_id)
+        return present_ingest_batch(
+            result.batch,
+            is_duplicate=result.is_duplicate,
+            detected_anomalies=anomalies,
         )
-    except CsvQuotaError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail=str(exc),
-        ) from exc
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=str(exc),
-        ) from exc
-
-    if result.batch.status == IngestBatchStatus.ACCEPTED.value and not result.is_duplicate:
-        await run_analytics_scan(session, sandbox_id=sandbox.id, persist=True)
-
-    await session.commit()
-    anomalies = await _load_sandbox_anomaly_items(session, sandbox_id=sandbox.id)
-    return present_ingest_batch(
-        result.batch,
-        is_duplicate=result.is_duplicate,
-        detected_anomalies=anomalies,
-    )
 
 
 @router.get("/batches", response_model=SandboxBatchesResponse)
@@ -300,6 +366,10 @@ async def confirm_sandbox_batch(
     actor = payload.actor if payload is not None else "sandbox_user"
     try:
         batch = await confirm_quarantined_batch(session, batch_id=batch_id, actor=actor)
+    except SandboxNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except SandboxExpiredError as exc:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail=str(exc)) from exc
     except IngestBatchStateError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -324,6 +394,8 @@ async def reject_sandbox_batch(
     actor = payload.actor if payload is not None else "sandbox_user"
     try:
         batch = await reject_quarantined_batch(session, batch_id=batch_id, actor=actor)
+    except SandboxNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except IngestBatchStateError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

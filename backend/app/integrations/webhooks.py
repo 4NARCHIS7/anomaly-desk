@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import ipaddress
@@ -183,6 +184,37 @@ def validate_allowlisted_url(
     return cleaned_url, resolved_ips
 
 
+async def validate_allowlisted_url_async(
+    url: str,
+    *,
+    allowed_hosts: tuple[str, ...],
+    allow_http: bool = False,
+    resolver: DnsResolver | None = None,
+    dns_timeout_seconds: float = 3.0,
+) -> tuple[str, list[str]]:
+    """Async wrapper running OS DNS lookup off the event loop with a hard timeout."""
+    resolve_fn = resolver or _default_dns_resolver
+
+    # Pre-validate scheme/host/port/controls before spawning DNS thread
+    def _precheck_and_resolve() -> tuple[str, list[str]]:
+        return validate_allowlisted_url(
+            url,
+            allowed_hosts=allowed_hosts,
+            allow_http=allow_http,
+            resolver=resolve_fn,
+        )
+
+    try:
+        return await asyncio.wait_for(
+            asyncio.to_thread(_precheck_and_resolve),
+            timeout=dns_timeout_seconds,
+        )
+    except TimeoutError as exc:
+        raise WebhookSecurityError(
+            f"DNS resolution timed out after {dns_timeout_seconds:.1f}s."
+        ) from exc
+
+
 def _build_pinned_request_target(validated_url: str, pinned_ip: str) -> tuple[str, str, str]:
     """Rewrite URL authority to validated IP while returning original Host & TLS SNI hostname."""
     parsed = urlsplit(validated_url)
@@ -357,9 +389,9 @@ async def deliver_webhook_job(
     if target_mode_raw != WebhookTargetMode.ALLOWLISTED_HOST.value:
         raise WebhookSecurityError(f"Unsupported webhook target_mode: {target_mode_raw!r}.")
 
-    # Self-hosted allowlisted_host mode: strict SSRF + DNS IP pinning + no redirects
+    # Self-hosted allowlisted_host mode: strict SSRF + async DNS timeout + IP pinning
     try:
-        validated_url, resolved_ips = validate_allowlisted_url(
+        validated_url, resolved_ips = await validate_allowlisted_url_async(
             destination,
             allowed_hosts=settings.allowed_webhook_host_list,
             allow_http=settings.app_env == "test",

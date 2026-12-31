@@ -46,7 +46,10 @@ from backend.app.integrations.telegram import (
     telegram_mode,
     verify_webhook_secret_token,
 )
-from backend.app.integrations.webhooks import WebhookSecurityError, validate_allowlisted_url
+from backend.app.integrations.webhooks import (
+    WebhookSecurityError,
+    validate_allowlisted_url_async,
+)
 from backend.app.models import (
     Anomaly,
     Channel,
@@ -206,7 +209,7 @@ async def enqueue_webhook_test_ping(
         if not candidate_dest.startswith("inspector://"):
             # Self-hosted allowlisted URL validation right at API boundary (anti-SSRF)
             try:
-                validated, _ = validate_allowlisted_url(
+                validated, _ = await validate_allowlisted_url_async(
                     candidate_dest,
                     allowed_hosts=settings.allowed_webhook_host_list,
                     allow_http=settings.app_env == "test",

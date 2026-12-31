@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import CTE, and_, func, literal, select
@@ -12,27 +13,30 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.domain.enums import OverrideOp
 from backend.app.models import DailyOps, SandboxOverride
 
-_METRIC_COLUMNS: tuple[str, ...] = (
-    "orders_count",
-    "buyouts_est_count",
-    "returns_count",
-    "orders_revenue_rub",
-    "net_sales_rub",
-    "cogs_rub",
-    "logistics_rub",
-    "storage_rub",
-    "commission_rub",
-    "fines_rub",
-    "ad_spend_rub",
-    "tax_est_rub",
-    "stock_qty",
-    "is_oos",
-    "localization_index",
-    "measured_volume_l",
-    "drr_pct",
-    "avg_price_rub",
-    "discount_pct",
+# Non-nullable DailyOps metric columns get explicit SQL defaults so FULL OUTER JOIN on a brand-new
+# CSV grain never emits NULL into downstream analytics (invariants/waterfall/audit).
+_METRIC_DEFAULTS: tuple[tuple[str, Any], ...] = (
+    ("orders_count", 0),
+    ("buyouts_est_count", 0),
+    ("returns_count", 0),
+    ("orders_revenue_rub", Decimal("0.00")),
+    ("net_sales_rub", Decimal("0.00")),
+    ("cogs_rub", Decimal("0.00")),
+    ("logistics_rub", Decimal("0.00")),
+    ("storage_rub", Decimal("0.00")),
+    ("commission_rub", Decimal("0.00")),
+    ("fines_rub", Decimal("0.00")),
+    ("ad_spend_rub", Decimal("0.00")),
+    ("tax_est_rub", Decimal("0.00")),
+    ("stock_qty", 0),
+    ("is_oos", False),
+    ("localization_index", None),
+    ("measured_volume_l", None),
+    ("drr_pct", Decimal("0.0000")),
+    ("avg_price_rub", Decimal("0.00")),
+    ("discount_pct", Decimal("0.0000")),
 )
+_METRIC_COLUMNS: tuple[str, ...] = tuple(col for col, _ in _METRIC_DEFAULTS)
 
 
 def build_effective_daily_ops_cte(
@@ -104,8 +108,14 @@ def build_effective_daily_ops_cte(
                 "warehouse_code"
             ),
             *(
-                func.coalesce(getattr(ov_subq.c, col), getattr(base_subq.c, col)).label(col)
-                for col in _METRIC_COLUMNS
+                (
+                    func.coalesce(
+                        getattr(ov_subq.c, col), getattr(base_subq.c, col), literal(default_val)
+                    )
+                    if default_val is not None
+                    else func.coalesce(getattr(ov_subq.c, col), getattr(base_subq.c, col))
+                ).label(col)
+                for col, default_val in _METRIC_DEFAULTS
             ),
             ov_subq.c.id.is_not(None).label("is_overridden"),
         )

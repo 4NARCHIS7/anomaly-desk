@@ -23,6 +23,10 @@ ALLOWED_RF_VAT_PCTS: frozenset[Decimal] = frozenset(
 SOFT_JUMP_THRESHOLD = Decimal("0.30")
 FX_COLLAPSE_RATIO = Decimal("0.15")
 ZERO = Decimal("0")
+INT32_MAX = 2_147_483_647
+MONEY_MAX = Decimal("999999999999.99")  # NUMERIC(14,2)
+PCT_MAX = Decimal("9999.9999")  # NUMERIC(8,4)
+VOL_L_MAX = Decimal("9999999.999")  # NUMERIC(10,3)
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,6 +258,110 @@ def evaluate_circuit_breaker(
                     )
                 )
 
+        if len(row.size_code) > 16:
+            hard_violations.append(
+                BreakerViolation(
+                    tier="hard_blocked",
+                    rule_code="FIELD_TOO_LONG",
+                    row_number=row.row_number,
+                    field="size_code",
+                    detail=f"size_code длиннее 16 символов в строке {row.row_number}.",
+                )
+            )
+        if len(row.warehouse_code) > 64:
+            hard_violations.append(
+                BreakerViolation(
+                    tier="hard_blocked",
+                    rule_code="FIELD_TOO_LONG",
+                    row_number=row.row_number,
+                    field="warehouse_code",
+                    detail=f"warehouse_code длиннее 64 символов в строке {row.row_number}.",
+                )
+            )
+
+        for field_name, int_val in nonneg_ints:
+            if int_val is not None and int_val > INT32_MAX:
+                hard_violations.append(
+                    BreakerViolation(
+                        tier="hard_blocked",
+                        rule_code="RANGE_VIOLATION",
+                        row_number=row.row_number,
+                        field=field_name,
+                        detail=(
+                            f"Значение {int_val} в поле «{field_name}» превышает предел int32 "
+                            f"({INT32_MAX}) в строке {row.row_number}."
+                        ),
+                    )
+                )
+
+        money_fields = (
+            ("avg_price_rub", row.avg_price_rub),
+            ("orders_revenue_rub", row.orders_revenue_rub),
+            ("net_sales_rub", row.net_sales_rub),
+            ("cogs_rub", row.cogs_rub),
+            ("unit_cogs_rub", row.unit_cogs_rub),
+            ("logistics_rub", row.logistics_rub),
+            ("storage_rub", row.storage_rub),
+            ("commission_rub", row.commission_rub),
+            ("fines_rub", row.fines_rub),
+            ("ad_spend_rub", row.ad_spend_rub),
+            ("tax_est_rub", row.tax_est_rub),
+        )
+        for field_name, dec_val in money_fields:
+            if dec_val is not None and dec_val > MONEY_MAX:
+                hard_violations.append(
+                    BreakerViolation(
+                        tier="hard_blocked",
+                        rule_code="RANGE_VIOLATION",
+                        row_number=row.row_number,
+                        field=field_name,
+                        detail=(
+                            f"Сумма {dec_val} в поле «{field_name}» превышает NUMERIC(14,2) "
+                            f"в строке {row.row_number}."
+                        ),
+                    )
+                )
+        # Also guard computed orders_count * avg_price_rub against NUMERIC(14,2) overflow
+        if (
+            row.orders_count >= 0
+            and row.avg_price_rub >= ZERO
+            and row.orders_count <= INT32_MAX
+            and row.avg_price_rub <= MONEY_MAX
+            and Decimal(row.orders_count) * row.avg_price_rub > MONEY_MAX
+        ):
+            hard_violations.append(
+                BreakerViolation(
+                    tier="hard_blocked",
+                    rule_code="RANGE_VIOLATION",
+                    row_number=row.row_number,
+                    field="orders_revenue_rub",
+                    detail=(
+                        f"Расчётная выручка (orders × avg_price) превышает NUMERIC(14,2) "
+                        f"в строке {row.row_number}."
+                    ),
+                )
+            )
+        if row.drr_pct is not None and row.drr_pct > PCT_MAX:
+            hard_violations.append(
+                BreakerViolation(
+                    tier="hard_blocked",
+                    rule_code="RANGE_VIOLATION",
+                    row_number=row.row_number,
+                    field="drr_pct",
+                    detail="Поле drr_pct превышает диапазон NUMERIC(8,4).",
+                )
+            )
+        if row.discount_pct is not None and row.discount_pct > Decimal("1"):
+            hard_violations.append(
+                BreakerViolation(
+                    tier="hard_blocked",
+                    rule_code="RANGE_VIOLATION",
+                    row_number=row.row_number,
+                    field="discount_pct",
+                    detail="Поле discount_pct должно находиться в диапазоне [0, 1].",
+                )
+            )
+
         if row.localization_index is not None and not (
             ZERO <= row.localization_index <= Decimal("1")
         ):
@@ -266,14 +374,14 @@ def evaluate_circuit_breaker(
                     detail="Поле localization_index должно находиться в диапазоне [0, 1].",
                 )
             )
-        if row.measured_volume_l is not None and row.measured_volume_l <= ZERO:
+        if row.measured_volume_l is not None and not (ZERO < row.measured_volume_l <= VOL_L_MAX):
             hard_violations.append(
                 BreakerViolation(
                     tier="hard_blocked",
                     rule_code="RANGE_VIOLATION",
                     row_number=row.row_number,
                     field="measured_volume_l",
-                    detail="Поле measured_volume_l должно быть > 0.",
+                    detail="Поле measured_volume_l должно находиться в диапазоне (0, 9999999.999].",
                 )
             )
 

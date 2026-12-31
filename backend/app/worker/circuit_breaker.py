@@ -174,6 +174,25 @@ async def record_failure(
     return row
 
 
+async def release_half_open_probe(
+    session: AsyncSession,
+    *,
+    target_key: str,
+    now: datetime | None = None,
+) -> None:
+    """Clear half_open_probe_in_flight after a NonRetryableJobError without mutating CB state."""
+    current_time = now or datetime.now(UTC)
+    row = await session.scalar(
+        select(RuntimeCircuitBreaker)
+        .where(RuntimeCircuitBreaker.target_key == target_key)
+        .with_for_update()
+    )
+    if row is not None and row.half_open_probe_in_flight:
+        row.half_open_probe_in_flight = False
+        row.updated_at = current_time
+        await session.flush()
+
+
 async def record_worker_heartbeat(
     session: AsyncSession,
     *,

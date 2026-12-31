@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import sys
 from collections.abc import Mapping
@@ -16,6 +17,22 @@ from backend.app.mcp.protocol import McpProtocolServer
 from backend.app.mcp.tools import McpToolExecutor
 
 logger = logging.getLogger("anomalydesk.mcp")
+MAX_MCP_LINE_BYTES = 262_144
+
+
+def _read_bounded_stdin_line(max_bytes: int = MAX_MCP_LINE_BYTES) -> tuple[str, bool]:
+    """Read one line from stdin capped at max_bytes; returns (line, exceeded_limit)."""
+    line = sys.stdin.readline(max_bytes + 1)
+    if not line:
+        return "", False
+    if len(line) > max_bytes and not line.endswith("\n"):
+        # Drain the remainder of the oversized line without buffering it in memory
+        while True:
+            chunk = sys.stdin.readline(65_536)
+            if not chunk or chunk.endswith("\n"):
+                break
+        return "", True
+    return line, False
 
 
 async def serve_stdio(settings: Settings | None = None) -> None:
@@ -42,7 +59,22 @@ async def serve_stdio(settings: Settings | None = None) -> None:
 
     try:
         while True:
-            raw_line = await asyncio.to_thread(sys.stdin.readline)
+            raw_line, oversized = await asyncio.to_thread(_read_bounded_stdin_line)
+            if oversized:
+                err = json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": None,
+                        "error": {
+                            "code": -32600,
+                            "message": f"Request line exceeds {MAX_MCP_LINE_BYTES} bytes limit.",
+                        },
+                    },
+                    ensure_ascii=False,
+                )
+                sys.stdout.write(err + "\n")
+                sys.stdout.flush()
+                continue
             if not raw_line:
                 break
             response = await server.handle_line(raw_line)

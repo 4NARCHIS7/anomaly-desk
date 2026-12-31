@@ -124,7 +124,8 @@ class McpProtocolServer:
             if is_notification:
                 return None
             name = params_dict.get("name")
-            arguments = params_dict.get("arguments") or {}
+            raw_arguments = params_dict.get("arguments")
+            arguments = {} if raw_arguments is None else raw_arguments
             if not isinstance(name, str) or not isinstance(arguments, Mapping):
                 return jsonrpc_error(
                     req_id,

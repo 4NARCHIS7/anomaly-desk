@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import uuid
 from collections.abc import Sequence
@@ -250,7 +251,7 @@ async def apply_hitl_action(
         select(func.pg_advisory_xact_lock(func.hashtext(f"hitl:{sandbox.id}:{clean_key}")))
     )
 
-    # 1. Idempotency lookup
+    # 1. Idempotency lookup (verify target/payload match; 409 Conflict on mismatch)
     existing_audit = await session.scalar(
         select(AnomalyAuditLog).where(
             AnomalyAuditLog.sandbox_id == sandbox.id,
@@ -268,6 +269,25 @@ async def apply_hitl_action(
         job_ids = tuple(uuid.UUID(str(jid)) for jid in raw_jobs)
         cloned_raw = meta.get("cloned_from_base_id")
         cloned_id = uuid.UUID(str(cloned_raw)) if cloned_raw else None
+
+        allowed_targets = {existing_audit.anomaly_id}
+        if cloned_id is not None:
+            allowed_targets.add(cloned_id)
+        prev_ver = meta.get("previous_version")
+        action_matches = (
+            requested_action is None or existing_audit.action_enum == requested_action.value
+        )
+        if (
+            anomaly_id not in allowed_targets
+            or existing_audit.to_status != target_status.value
+            or prev_ver != expected_version
+            or not action_matches
+        ):
+            raise HitlConflictError(
+                "Idempotency-Key уже использован для другого инцидента или параметров перехода.",
+                code="idempotency_conflict",
+            )
+
         return HitlActionResult(
             anomaly=existing_anomaly,
             audit_log=existing_audit,
@@ -328,9 +348,11 @@ async def apply_hitl_action(
     await session.flush()
 
     # 6. Enqueue Transactional Outbox jobs in the same ACID transaction
+    # Hash client idempotency_key so outbox_jobs.idempotency_key stays strictly <= 115 chars (<160)
+    idem_hash = hashlib.sha256(clean_key.encode("utf-8")).hexdigest()
     outbox_ids: list[uuid.UUID] = []
     webhook_job_id = uuid.uuid4()
-    webhook_idem = f"hitl:{sandbox.id}:{clean_key}:webhook"
+    webhook_idem = f"hitl:{sandbox.id}:{idem_hash}:webhook"
     webhook_payload: dict[str, Any] = {
         "event_type": f"anomaly.{target_status.value}",
         "target_mode": webhook_target_mode.value,
@@ -388,7 +410,7 @@ async def apply_hitl_action(
             if telegram_message_id is not None
             else OutboxJobType.TELEGRAM_SEND_CARD.value
         )
-        tg_idem = f"hitl:{sandbox.id}:{clean_key}:telegram"
+        tg_idem = f"hitl:{sandbox.id}:{idem_hash}:telegram"
         tg_stmt = (
             pg_insert(OutboxJob)
             .values(
