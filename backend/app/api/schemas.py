@@ -655,6 +655,8 @@ class EvalMetricsSchema(StrictSchema):
     false_correlation_resistance_rate: DecimalString
     p95_latency_ms: int
     cost_per_run_usd: DecimalString
+    raw_llm_pass_rate: DecimalString | None = None
+    emitted_hallucination_rate: DecimalString | None = None
 
 
 class EvalReportResponse(StrictSchema):

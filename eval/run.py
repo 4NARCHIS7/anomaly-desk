@@ -28,8 +28,9 @@ ZERO = Decimal("0")
 
 
 def _rate(numerator: int, denominator: int) -> Decimal:
+    """Fail-closed ratio: empty denominators evaluate to 0.0000, never 1.0000."""
     if denominator <= 0:
-        return Decimal("1.0000")
+        return Decimal("0.0000")
     return (Decimal(numerator) / Decimal(denominator)).quantize(Q4, rounding=ROUND_HALF_UP)
 
 
@@ -66,8 +67,17 @@ def build_report(
     for o in outcomes:
         by_cat[o.category].append(o)
 
-    num_hallucinations = sum(1 for o in outcomes if o.numeric_hallucination)
-    num_hal_rate = _rate(num_hallucinations, len(outcomes))
+    text_cases = [o for o in outcomes if o.text_checked]
+    num_hallucinations = sum(1 for o in text_cases if o.numeric_hallucination)
+    num_hal_rate = _rate(num_hallucinations, len(text_cases)) if text_cases else Decimal("0.0000")
+
+    llm_cases = [o for o in outcomes if o.raw_llm_attempted]
+    raw_llm_pass_rate = (
+        str(_rate(sum(1 for o in llm_cases if o.raw_llm_passed), len(llm_cases)))
+        if mode == "live_llm"
+        else None
+    )
+    emitted_hallucination_rate = str(num_hal_rate) if mode == "live_llm" else None
 
     quote_cases = [o for o in outcomes if o.quote_checked]
     quote_ok_count = sum(1 for o in quote_cases if o.quote_exact_ok)
@@ -97,7 +107,7 @@ def build_report(
     gates = [
         {
             "name": "numeric_hallucination",
-            "passed": num_hal_rate == Decimal("0.0000"),
+            "passed": len(text_cases) > 0 and num_hal_rate == Decimal("0.0000"),
             "actual": str(num_hal_rate),
             "threshold": "== 0.0000",
         },
@@ -185,6 +195,8 @@ def build_report(
             "false_correlation_resistance_rate": str(fcor_rate),
             "p95_latency_ms": p95_ms,
             "cost_per_run_usd": str(total_cost),
+            "raw_llm_pass_rate": raw_llm_pass_rate,
+            "emitted_hallucination_rate": emitted_hallucination_rate,
         },
         "gates": gates,
         "category_summary": category_summary,

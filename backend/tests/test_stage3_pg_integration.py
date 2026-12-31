@@ -387,7 +387,7 @@ async def test_live_api_explain_idor_test_verifier_and_eval_report() -> None:
         rep = await client.get("/api/v1/eval/report")
         assert rep.status_code == 200
         rep_body = rep.json()
-        assert rep_body["total_cases"] == 34
+        assert rep_body["total_cases"] == 38
         assert rep_body["all_gates_passed"] is True
 
 
