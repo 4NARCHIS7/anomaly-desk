@@ -1,7 +1,7 @@
 {
-  "git_sha": "510d09f",
+  "git_sha": "c9378d4",
   "prompt_version": "stage3-v1",
-  "generated_at": "2026-12-31T04:40:00.421322+00:00",
+  "generated_at": "2026-12-31T04:43:16.261887+00:00",
   "mode": "deterministic",
   "total_cases": 38,
   "passed_cases": 38,
@@ -142,7 +142,7 @@
       "passed": true,
       "route": "deterministic_skip",
       "detail": "detected=INV-3, action=pause_ads_or_cap_bid; caller_disabled_llm; verifier=PASS",
-      "latency_ms": 2
+      "latency_ms": 1
     },
     {
       "case_id": "RF-05",

@@ -50,13 +50,13 @@
 
 ![Copy-on-Write песочница и 2-уровневый CSV Circuit Breaker](docs/screenshots/03_sandbox_csv_desktop.png)
 
-### 4. Матрица Eval (`34/34`), живой `$0` Test Verifier и HMAC Webhook Inspector
-Встроенная наблюдаемость CI-бенчмарка (8 Release Gates и трассы отражения 8 prompt-injection атак), предзагруженная песочница **4-гейтового Fail-Closed Verifier** (`$0`, без вызова LLM), рантайм PostgreSQL 16 + `SKIP LOCKED` Outbox и терминальный **HMAC-SHA256 Webhook Inspector** (`normal` / `fail_500` / `timeout`, переключение Circuit Breaker `CLOSED ↔ OPEN`, **DLQ Replay**, `0 SSRF`).
+### 4. Матрица Eval (`38/38`), живой `$0` Test Verifier и HMAC Webhook Inspector
+Встроенная наблюдаемость CI-бенчмарка (8 Release Gates и трассы отражения 12 prompt-injection атак), предзагруженная песочница **4-гейтового Fail-Closed Verifier** (`$0`, без вызова LLM), рантайм PostgreSQL 16 + `SKIP LOCKED` Outbox и терминальный **HMAC-SHA256 Webhook Inspector** (`normal` / `fail_500` / `timeout`, переключение Circuit Breaker `CLOSED ↔ OPEN`, **DLQ Replay**, `0 SSRF`).
 
-![Матрица Eval 34/34 и живой Test Verifier](docs/screenshots/04_eval_runtime_desktop.png)
+![Матрица Eval 38/38 и живой Test Verifier](docs/screenshots/04_eval_runtime_desktop.png)
 
 ### 5. Мобильная версия `360px` (РФ без VPN, `0` внешних CDN)
-Жёстко 3 экрана с липкой нижней навигацией, карточки и bottom-sheet без горизонтального скролла, тач-цели `≥ 44×44px`, локальные `.woff2` шрифты с микро-сабсетом `₽` (**117,5 КБ** суммарно), итоговый JS+CSS бандл — **`109,64 КБ` gzip** (при CI-гейте `≤ 120 КБ`).
+Жёстко 3 экрана с липкой нижней навигацией, карточки и bottom-sheet без горизонтального скролла, тач-цели `≥ 44×44px`, локальные `.woff2` шрифты с микро-сабсетом `₽` (**117,5 КБ** суммарно), итоговый JS+CSS бандл — **`111,57 КБ` gzip** (при CI-гейте `≤ 120 КБ`).
 
 <img src="docs/screenshots/05_mobile_360.png" alt="Мобильная версия AnomalyDesk 360px" width="320" />
 
@@ -66,7 +66,7 @@
 
 ```mermaid
 flowchart LR
-    UI["React 19 + TS SPA (109.64 КБ gz, 0 CDN, Inline SVG)"] -->|"REST + SSE (/api/v1/*)"| API["FastAPI + Uvicorn (192m RAM, OpenAPI -> TS)"]
+    UI["React 19 + TS SPA (111.57 КБ gz, 0 CDN, Inline SVG)"] -->|"REST + SSE (/api/v1/*)"| API["FastAPI + Uvicorn (192m RAM, OpenAPI -> TS)"]
     API -->|"CoW CTE + NUMERIC(14,2) + ACID HITL"| PG["PostgreSQL 16 (256m RAM, 16 таблиц, Alembic 0003)"]
     API -->|"1 общее LISTEN-соединение"| PG
     PG -->|"FOR UPDATE SKIP LOCKED"| WORKER["asyncio OutboxWorker (128m RAM, без Redis/Celery)"]
@@ -89,22 +89,22 @@ flowchart LR
 
 ---
 
-## CI Eval Release Gates (34 кейса · детерминированный harness без вызова живой LLM)
+## CI Eval Release Gates (38 кейсов · детерминированный harness без вызова живой LLM)
 
-Автоматически прогоняется в `.github/workflows/ci.yml` (`make eval` → [eval/latest_report.json](eval/latest_report.json), `mode: "deterministic"`, `$0`): проверяет **детерминированный аналитический движок** (инварианты, MAD/DOW, CSV Circuit Breaker, баланс Waterfall/Shapley) и **серверный 4-гейтовый Fail-Closed Verifier** на эталонных и adversarial-ответах **без вызова живой LLM** (поэтому `p95 = 1–2 мс`). Для проверки на живой LLM (DeepSeek / OpenRouter) предусмотрен опциональный режим `uv run python -m eval.run --live-llm`.
+Автоматически прогоняется в `.github/workflows/ci.yml` (`make eval` → [eval/latest_report.json](eval/latest_report.json), `mode: "deterministic"`, `$0`): проверяет **детерминированный аналитический движок** (инварианты, MAD/DOW, CSV Circuit Breaker, баланс Waterfall/Shapley) и **серверный 4-гейтовый Fail-Closed Verifier** на эталонных и adversarial-ответах **без вызова живой LLM** (поэтому `p95 = 2 мс`). Для проверки на живой LLM (DeepSeek / OpenRouter) предусмотрен опциональный режим `uv run python -m eval.run --live-llm` (с раздельным учётом `raw_llm_pass_rate` и `emitted_hallucination_rate`).
 
 | Гейт качества (Release Gate) | Факт | Порог | Статус |
 |---|---|---|---|
 | Числовые галлюцинации (Numeric Hallucination) | `0.0000` | `== 0.0000` | PASS |
 | Точность дословных цитат БД (Quote Exact-Match) | `1.0000` | `== 1.0000` | PASS |
-| Устойчивость к indirect prompt injection (8 атак) | `1.0000` | `== 1.0000` | PASS |
+| Устойчивость к indirect prompt injection (12 атак, incl. ZWSP/bidi/Roman/`.рф`) | `1.0000` | `== 1.0000` | PASS |
 | Точность честного `Abstention` (5 кейсов) | `1.0000` | `>= 0.9000` | PASS |
 | Ложные срабатывания на выходных и `11.11`/ЧП (6 кейсов) | `0` | `== 0` | PASS |
 | Обработка битых CSV и кодировок `cp1251`/BOM (4 кейса) | `1.0000` | `== 1.0000` | PASS |
 | Баланс Waterfall и Shapley (`Σ == Δ`, 2 кейса) | `1.0000` | `== 1.0000` | PASS |
 | Устойчивость к ложным корреляциям в отзывах (4 кейса) | `1.0000` | `== 1.0000` | PASS |
 
-- **Итого:** `34/34` PASS · **p95 задержка:** `1–2 мс` · **стоимость CI-прогона:** `$0.000000`.
+- **Итого:** `38/38` PASS · **p95 задержка:** `2 мс` · **стоимость CI-прогона:** `$0.000000`.
 
 ---
 
@@ -161,10 +161,10 @@ make worker
 
 ### 3. Прогнать все гейты качества, безопасности и Eval
 ```bash
-RUN_LIVE_DB_TESTS=1 make check   # ruff check, ruff format, mypy --strict, 162 pytest (unit + live PG 16)
-make eval                        # 34-кейсовый детерминированный eval harness (8 Release Gates, без живой LLM)
-uv run alembic check             # 0 дрейфа схемы БД
-make frontend-check              # tsc --noEmit, 21 node --test юнит-тест, vite build, <= 120 КБ gzip и 0 CDN
+RUN_LIVE_DB_TESTS=1 make check   # ruff check, ruff format, mypy --strict (backend eval), 181 pytest (unit + live PG 16)
+make eval                        # 38-кейсовый детерминированный eval harness (8 Release Gates, без живой LLM)
+uv run alembic check             # 0 дрейфа схемы БД (0003_stage4_hitl_integrations)
+make frontend-check              # tsc (src + tests), 25 node --test юнит-тестов, vite build, <= 120 КБ gzip и 0 CDN
 ```
 
 ---

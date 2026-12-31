@@ -8,7 +8,7 @@ uv sync --group dev             # Install/sync Python 3.12 dependencies
 make check                      # Run ruff check, ruff format --check, mypy, pytest
 uv run ruff check .             # Lint
 uv run ruff format --check .    # Format check
-uv run mypy backend             # Strict type check
+uv run mypy backend eval        # Strict type check
 uv run pytest -q                # Unit & integration tests
 docker compose up -d db         # Start tuned local PostgreSQL 16
 ```
