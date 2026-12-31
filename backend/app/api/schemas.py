@@ -690,6 +690,14 @@ class DecomposeRequest(StrictSchema):
             raise ValueError("baseline_end must be >= baseline_start.")
         if self.current_end < self.current_start:
             raise ValueError("current_end must be >= current_start.")
+        if (self.baseline_end - self.baseline_start).days > 366:
+            raise ValueError("Baseline date range exceeds maximum of 366 days.")
+        if (self.current_end - self.current_start).days > 366:
+            raise ValueError("Current date range exceeds maximum of 366 days.")
+        span_min = min(self.baseline_start, self.current_start)
+        span_max = max(self.baseline_end, self.current_end)
+        if (span_max - span_min).days > 732:
+            raise ValueError("Combined date span exceeds maximum of 732 days.")
         return self
 
 

@@ -430,6 +430,8 @@ async def process_telegram_update(
             link.telegram_chat_id = chat_id
             link.telegram_username = str(username)[:64] if username else None
             link.linked_at = current_time
+            # Strictly one-time deep-link token: rotate hash on bind so leaked link cannot replay
+            link.link_token_hash = hash_link_token(f"used:{secrets.token_urlsafe(24)}")
             await session.flush()
 
             await emit_realtime_event(

@@ -19,12 +19,14 @@ anomalydesk.example.com {
 					delete sandbox_token
 				}
 				request>headers>X-Sandbox-Token delete
+				request>headers>X-Telegram-Bot-Api-Secret-Token delete
 			}
 		}
 	}
 
 	# Strict RF-accessible CSP (0 external CDNs; all fonts/scripts/styles are same-origin)
 	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"

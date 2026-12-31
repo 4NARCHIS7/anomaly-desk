@@ -135,6 +135,11 @@ async def get_period_audit(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="end_date must be >= start_date.",
         )
+    if (resolved_end - resolved_start).days > 366:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Date range exceeds maximum of 366 days.",
+        )
 
     try:
         audit = await run_period_audit(

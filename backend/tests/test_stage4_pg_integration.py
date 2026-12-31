@@ -751,6 +751,21 @@ async def test_live_telegram_link_callback_pg_notify_sse_and_exports() -> None:
                 )
                 assert priv["handled"] == "linked"
 
+                # Replaying the exact same /start token MUST fail (one-time deep-link token)
+                replay = await process_telegram_update(
+                    sess,
+                    update_payload={
+                        "message": {
+                            "text": f"/start {raw_link_tok}",
+                            "chat": {"id": 777002, "type": "private"},
+                            "from": {"id": 777002, "username": "mallory"},
+                        }
+                    },
+                    settings=cfg,
+                )
+                assert replay["handled"] == "rejected"
+                assert replay["reason"] == "invalid_or_expired_token"
+
                 # Inline callback on abstained incident -> conflict, NOT approved
                 abstain_cb = encode_callback_data(
                     uuid.UUID(abstain["id"]),

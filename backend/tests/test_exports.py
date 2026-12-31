@@ -160,6 +160,15 @@ def test_formula_injection_guard() -> None:
     assert sanitize_spreadsheet_text("=1+1") == "'=1+1"
     assert sanitize_spreadsheet_text("+SUM(A1:A2)") == "'+SUM(A1:A2)"
     assert sanitize_spreadsheet_text("@IMPORTXML()") == "'@IMPORTXML()"
+    assert sanitize_spreadsheet_text("|calc") == "'|calc"
+    assert sanitize_spreadsheet_text(" =SUM(A1)") == "' =SUM(A1)"
+    assert sanitize_spreadsheet_text("\xa0=1+1") == "'\xa0=1+1"
+    assert sanitize_spreadsheet_text("\u200b=1+1") == "'\u200b=1+1"
+    assert sanitize_spreadsheet_text("\ufeff=1+1") == "'\ufeff=1+1"
+    assert sanitize_spreadsheet_text("＝SUM(A1)") == "'＝SUM(A1)"
+    assert sanitize_spreadsheet_text("\n=1+1") == "'\n'=1+1"
+    assert sanitize_spreadsheet_text("ok\n=SUM(A1)") == "ok\n'=SUM(A1)"
+    assert sanitize_spreadsheet_text("ok\r\n  +1+1") == "ok\r\n'  +1+1"
     assert sanitize_spreadsheet_text("Обычный текст") == "Обычный текст"
 
 

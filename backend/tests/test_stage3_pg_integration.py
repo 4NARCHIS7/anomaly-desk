@@ -178,6 +178,7 @@ async def test_live_warm_cache_retry_fallback_prod_lock_and_rate_limit() -> None
                 app_env="production",
                 llm_provider="deepseek",
                 llm_api_key=SecretStr("sk-dummy"),
+                webhook_hmac_secret=SecretStr("prod-test-hmac-secret-32-bytes!!"),
             )
             prod_res = await explain_anomaly(
                 session,

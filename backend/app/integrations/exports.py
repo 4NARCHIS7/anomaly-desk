@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+import unicodedata
 import zipfile
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -16,8 +17,9 @@ from backend.app.api.schemas import AnomalyDetailResponse, AnomalyListItem
 
 ExportFormat = Literal["csv", "xlsx", "md"]
 
-_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "|")
 _XML_ILLEGAL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+_LINE_SPLIT_RE = re.compile(r"(\r\n|\r|\n)")
 _SHEET_NAME_INVALID_RE = re.compile(r"[\[\]:*?/\\]")
 _FILENAME_SAFE_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -39,10 +41,40 @@ def sanitize_filename(name: str, *, fallback: str = "export") -> str:
     return (cleaned or fallback)[:80]
 
 
+def _starts_with_formula_prefix(text: str) -> bool:
+    """Return True if text begins with a formula trigger after skipping Unicode whitespace/Cf."""
+    idx = 0
+    length = len(text)
+    while idx < length and (text[idx].isspace() or unicodedata.category(text[idx]) == "Cf"):
+        idx += 1
+    if idx >= length:
+        return False
+    normalized_head = unicodedata.normalize("NFKC", text[idx : idx + 2])
+    return bool(normalized_head) and normalized_head[0] in _FORMULA_PREFIXES
+
+
 def sanitize_spreadsheet_text(value: str) -> str:
     """Strip XML-illegal control chars and neutralize CSV/XLSX formula injection payloads."""
     cleaned = _XML_ILLEGAL_RE.sub("", value)
-    if cleaned and cleaned[0] in _FORMULA_PREFIXES:
+    if not cleaned:
+        return cleaned
+
+    orig_starts_risky = _starts_with_formula_prefix(cleaned)
+
+    # Neutralize risky lines after any embedded newline/carriage-return too
+    if "\n" in cleaned or "\r" in cleaned:
+        parts = _LINE_SPLIT_RE.split(cleaned)
+        rebuilt: list[str] = []
+        for idx, part in enumerate(parts):
+            if idx % 2 == 1:
+                rebuilt.append(part)
+            elif part and _starts_with_formula_prefix(part):
+                rebuilt.append("'" + part)
+            else:
+                rebuilt.append(part)
+        cleaned = "".join(rebuilt)
+
+    if orig_starts_risky and not cleaned.startswith("'"):
         return "'" + cleaned
     return cleaned
 

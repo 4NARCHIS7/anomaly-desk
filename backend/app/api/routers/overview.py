@@ -30,6 +30,9 @@ from backend.app.sandbox.cow import build_effective_daily_ops_cte, fetch_effecti
 router = APIRouter(prefix="/api/v1", tags=["overview"])
 
 
+MAX_OVERVIEW_SPAN_DAYS = 93
+
+
 @router.get("/overview", response_model=OverviewResponse)
 async def get_overview(
     session: Annotated[AsyncSession, Depends(get_db_session)],
@@ -40,6 +43,18 @@ async def get_overview(
     end_date: Annotated[date | None, Query()] = None,
 ) -> OverviewResponse:
     """Return 4 classic P&L rows, daily timeseries with anomaly markers, and top bleeders."""
+    if start_date is not None and end_date is not None:
+        if end_date < start_date:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="end_date must be >= start_date.",
+            )
+        if (end_date - start_date).days > MAX_OVERVIEW_SPAN_DAYS:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Date range exceeds maximum of {MAX_OVERVIEW_SPAN_DAYS} days for overview.",
+            )
+
     sandbox_id = sandbox.id if sandbox is not None else None
     channels_by_id, skus_by_id = await load_channel_sku_maps(session)
 
@@ -68,6 +83,11 @@ async def get_overview(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="end_date must be >= start_date.",
+        )
+    if (resolved_end - resolved_start).days > MAX_OVERVIEW_SPAN_DAYS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Date range exceeds maximum of {MAX_OVERVIEW_SPAN_DAYS} days for overview.",
         )
 
     span_days = (resolved_end - resolved_start).days + 1

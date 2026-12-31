@@ -63,6 +63,9 @@ def determine_accounting_badge(
     return "mixed"
 
 
+MAX_AUDIT_SPAN_DAYS = 366
+
+
 async def run_period_audit(
     session: AsyncSession,
     *,
@@ -72,6 +75,10 @@ async def run_period_audit(
     channel_code: str | None = None,
 ) -> PeriodAuditResult:
     """Execute SQL Period Audit over build_effective_daily_ops_cte and weekly_settlement."""
+    if end_date < start_date:
+        raise ValueError("end_date must be >= start_date.")
+    if (end_date - start_date).days > MAX_AUDIT_SPAN_DAYS:
+        raise ValueError(f"Date range exceeds maximum of {MAX_AUDIT_SPAN_DAYS} days.")
     channel_id: int | None = None
     if channel_code is not None:
         channel_id = await session.scalar(select(Channel.id).where(Channel.code == channel_code))

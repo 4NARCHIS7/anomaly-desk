@@ -410,6 +410,10 @@ class McpToolExecutor:
         cur_end = _parse_iso_date(args.get("current_end"), field_name="current_end")
         if base_end < base_start or cur_end < cur_start:
             raise McpToolError("End dates must be >= start dates.")
+        if (base_end - base_start).days > 366 or (cur_end - cur_start).days > 366:
+            raise McpToolError("Date range exceeds maximum of 366 days.")
+        if (max(base_end, cur_end) - min(base_start, cur_start)).days > 732:
+            raise McpToolError("Combined date span exceeds maximum of 732 days.")
 
         group_by_map: dict[str, WaterfallGroupBy] = {
             "channel": "channel",
@@ -498,6 +502,8 @@ class McpToolExecutor:
         )
         if resolved_end < resolved_start:
             raise McpToolError("end_date must be >= start_date.")
+        if (resolved_end - resolved_start).days > 366:
+            raise McpToolError("Date range exceeds maximum of 366 days.")
 
         channel_code = str(args["channel_code"]) if args.get("channel_code") else None
         audit = await run_period_audit(

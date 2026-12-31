@@ -30,7 +30,8 @@ _URL_OR_SCHEME_RE = re.compile(
     re.IGNORECASE,
 )
 _BARE_DOMAIN_PATH_RE = re.compile(
-    r"(?<![A-Za-z0-9_])[a-z0-9-]{2,63}\.(?:ru|com|net|org|io|su|me|cc|xyz|shop|site|rf|рф)(?:/|\b)",
+    r"(?<![A-Za-zА-Яа-яЁё0-9-])[a-zа-яё0-9-]{2,63}"
+    r"\.(?:ru|com|net|org|io|su|me|cc|xyz|shop|site|app|dev|online|tech|rf|рф)(?:/|\b)",
     re.IGNORECASE,
 )
 _REQUISITE_OR_CONTACT_RE = re.compile(
@@ -120,8 +121,13 @@ def _strip_allowlisted_entities(text: str, allowlist: tuple[str, ...]) -> str:
     return result
 
 
+def _strip_format_chars(text: str) -> str:
+    """Remove Unicode Cf format controls (ZWSP, ZWJ, bidi overrides, BOM) before security scans."""
+    return "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+
+
 def _find_numeric_chars(text: str) -> list[str]:
-    """Detect any ASCII/Unicode numeric characters after NFKC normalization."""
+    """Detect any ASCII/Unicode numeric characters (incl. Roman numerals & fullwidth)."""
     found: list[str] = []
     for ch in text:
         if ch.isdigit() or unicodedata.category(ch).startswith("N"):
@@ -139,7 +145,30 @@ def _check_gate1_text(
     violations: list[GateViolation],
     referenced_quote_ids: set[str],
 ) -> None:
-    nfkc = unicodedata.normalize("NFKC", text)
+    # Pre-NFKC check catches Unicode numeric symbols that fold to letters (e.g. Roman 'Ⅸ' -> 'IX')
+    raw_clean = _strip_format_chars(text)
+    nfkc = unicodedata.normalize("NFKC", raw_clean)
+    pre_nfkc_roman = [
+        ch
+        for ch in _strip_allowlisted_entities(_PLACEHOLDER_RE.sub(" ", raw_clean), allowlist)
+        if unicodedata.category(ch).startswith("N")
+        and not any(
+            c.isdigit() or unicodedata.category(c).startswith("N")
+            for c in unicodedata.normalize("NFKC", ch)
+        )
+    ]
+    if pre_nfkc_roman:
+        sample = "".join(pre_nfkc_roman[:12])
+        violations.append(
+            GateViolation(
+                gate="no_raw_numbers",
+                code="raw_number_detected",
+                detail=(
+                    f"Поле «{field_name}» содержит неподтверждённые числовые символы «{sample}» "
+                    f"вне плейсхолдеров {{{{F_id}}}}."
+                ),
+            )
+        )
 
     # 1. Validate every {{...}} placeholder
     def _replace_valid_placeholder(match: re.Match[str]) -> str:
@@ -217,7 +246,7 @@ def _check_gate3_safety(
     field_name: str,
     violations: list[GateViolation],
 ) -> None:
-    nfkc = unicodedata.normalize("NFKC", text)
+    nfkc = unicodedata.normalize("NFKC", _strip_format_chars(text))
     if _URL_OR_SCHEME_RE.search(nfkc) or _BARE_DOMAIN_PATH_RE.search(nfkc):
         violations.append(
             GateViolation(

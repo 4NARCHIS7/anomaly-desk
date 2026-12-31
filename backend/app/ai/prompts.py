@@ -5,13 +5,17 @@ from __future__ import annotations
 import json
 import re
 import secrets
+import unicodedata
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from backend.app.ai.types import PROMPT_VERSION, GateViolation
 from backend.app.domain.enums import ProposedAction
 
-_UNTRUSTED_TAG_LOOKALIKE_RE = re.compile(r"</?\s*untrusted_data_[a-z0-9_]*\b[^>]*>", re.IGNORECASE)
+_UNTRUSTED_TAG_LOOKALIKE_RE = re.compile(
+    r"</?\s*untrusted_data_[a-z0-9_]*(?:(?:\s+[^>]*)?>|>)?",
+    re.IGNORECASE,
+)
 
 
 def generate_nonce() -> str:
@@ -20,8 +24,9 @@ def generate_nonce() -> str:
 
 
 def neutralize_untrusted_text(text: str, *, nonce: str) -> str:
-    """Neutralize any attempt to break out of random-nonce untrusted data tags."""
-    cleaned = _UNTRUSTED_TAG_LOOKALIKE_RE.sub("[untrusted_tag_stripped]", text)
+    """Strip Cf format chars and neutralize any attempt to break out of random-nonce tags."""
+    stripped_cf = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+    cleaned = _UNTRUSTED_TAG_LOOKALIKE_RE.sub("[untrusted_tag_stripped]", stripped_cf)
     if nonce in cleaned:
         cleaned = cleaned.replace(nonce, "[nonce_stripped]")
     return cleaned
