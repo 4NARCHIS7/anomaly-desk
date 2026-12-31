@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FactEntry, RenderedFactChip, RenderedSegment } from "../../api/types";
 import { isNegativeDecimal } from "../../lib/format";
 import { IconX } from "../ui/Icons";
@@ -119,24 +119,53 @@ export function FactLineagePopover({
   fact: InspectedFact | FactEntry;
   onClose: () => void;
 }) {
+  const popRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    // Ensure popover stays fully visible inside scrollable drawers on 360px viewports
+    popRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [fact.id]);
+
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === "Escape") {
+        // stopImmediatePropagation prevents IncidentDrawer's window keydown listener
+        // from also firing on the same Escape press (1st Esc: popover, 2nd Esc: drawer).
+        ev.preventDefault();
         ev.stopPropagation();
+        ev.stopImmediatePropagation();
+        onClose();
+      }
+    };
+    const onPointerDown = (ev: MouseEvent | TouchEvent) => {
+      const target = ev.target;
+      if (
+        popRef.current &&
+        target instanceof Node &&
+        !popRef.current.contains(target) &&
+        !(target instanceof Element && target.closest(`[data-fact-id="${fact.id}"]`))
+      ) {
         onClose();
       }
     };
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("touchstart", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("touchstart", onPointerDown);
+    };
+  }, [onClose, fact.id]);
 
   const neg = isNegativeDecimal(fact.raw_value);
 
   return (
     <div
+      ref={popRef}
       role="dialog"
       aria-label={`Детали факта ${fact.id}`}
-      className="mt-2 border border-[#C9C6BC] border-l-2 border-l-[#0D4F55] bg-[#F8F7F3] p-3 text-xs text-[#141413]"
+      className="mt-2 max-h-[70vh] overflow-y-auto border border-[#C9C6BC] border-l-2 border-l-[#0D4F55] bg-[#F8F7F3] p-3 text-xs text-[#141413]"
     >
       <div className="mb-2 flex items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 min-w-0">

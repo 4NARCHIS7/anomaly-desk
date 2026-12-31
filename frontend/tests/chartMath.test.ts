@@ -18,8 +18,9 @@ function makeDay(
     promo_code: null,
     anomaly_markers: markers.map((m) => ({
       anomaly_id: m.id,
+      incident_key: `key:${m.id}`,
       title_ru: `Incident ${m.id}`,
-      severity: (m.severity ?? "critical") as "critical" | "high" | "medium" | "info",
+      severity: m.severity ?? "critical",
       invariant_code: "INV-1",
       is_abstention: m.is_abstention ?? false,
     })),
@@ -72,11 +73,17 @@ describe("chartMath.ts — swimlane packing & Waterfall bridge geometry", () => 
 
   it("builds a negative-margin P&L Waterfall bridge crossing zero accurately (Ozon #3 pattern)", () => {
     const wf: WaterfallPayload = {
+      group_by: "channel_sku_warehouse",
+      baseline_net_sales_rub: "900000.00",
+      current_net_sales_rub: "720000.00",
       baseline_net_profit_rub: "250000.00",
       current_net_profit_rub: "-169646.92",
       delta_net_profit_rub: "-419646.92",
-      residual_rub: "0.00",
-      reconciled: true,
+      baseline_margin_pct: "0.2778",
+      current_margin_pct: "-0.2356",
+      reconciliation_residual_rub: "0.00",
+      slices_residual_rub: "0.00",
+      slices: [],
       components: [
         {
           name: "net_sales",
@@ -84,7 +91,6 @@ describe("chartMath.ts — swimlane packing & Waterfall bridge geometry", () => 
           baseline_rub: "900000.00",
           current_rub: "720000.00",
           delta_rub: "-180000.00",
-          share_of_delta_pct: "0.4289",
         },
         {
           name: "logistics",
@@ -92,7 +98,6 @@ describe("chartMath.ts — swimlane packing & Waterfall bridge geometry", () => 
           baseline_rub: "100000.00",
           current_rub: "339646.92",
           delta_rub: "-239646.92",
-          share_of_delta_pct: "0.5711",
         },
         {
           name: "fines",
@@ -100,7 +105,6 @@ describe("chartMath.ts — swimlane packing & Waterfall bridge geometry", () => 
           baseline_rub: "0.00",
           current_rub: "0.00",
           delta_rub: "0.00",
-          share_of_delta_pct: "0.0000",
         },
       ],
     };
@@ -124,11 +128,17 @@ describe("chartMath.ts — swimlane packing & Waterfall bridge geometry", () => 
 
   it("handles all-zero waterfall components safely without dividing by zero", () => {
     const wf: WaterfallPayload = {
+      group_by: "channel_sku_warehouse",
+      baseline_net_sales_rub: "0.00",
+      current_net_sales_rub: "0.00",
       baseline_net_profit_rub: "0.00",
       current_net_profit_rub: "0.00",
       delta_net_profit_rub: "0.00",
-      residual_rub: "0.00",
-      reconciled: true,
+      baseline_margin_pct: null,
+      current_margin_pct: null,
+      reconciliation_residual_rub: "0.00",
+      slices_residual_rub: "0.00",
+      slices: [],
       components: [
         {
           name: "net_sales",
@@ -136,7 +146,6 @@ describe("chartMath.ts — swimlane packing & Waterfall bridge geometry", () => 
           baseline_rub: "0.00",
           current_rub: "0.00",
           delta_rub: "0.00",
-          share_of_delta_pct: null,
         },
       ],
     };

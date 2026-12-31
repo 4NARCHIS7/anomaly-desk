@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { SSE_EVENT_NAMES } from "./sseEvents";
+
+export { SSE_EVENT_NAMES } from "./sseEvents";
 
 export type SseConnectionState = "idle" | "connecting" | "live" | "reconnecting";
 
@@ -36,6 +39,9 @@ export function useSandboxSse(
     const source = new EventSource(url);
 
     const handleNamed = (eventType: string) => (ev: MessageEvent<string>) => {
+      if (eventType === "sse.connected") {
+        setState("live");
+      }
       try {
         const parsed: unknown = JSON.parse(ev.data);
         if (typeof parsed === "object" && parsed !== null) {
@@ -46,14 +52,7 @@ export function useSandboxSse(
       }
     };
 
-    const eventNames = [
-      "connected",
-      "hitl.updated",
-      "webhook.delivery",
-      "outbox.dlq",
-      "telegram.linked",
-    ];
-    const listeners = eventNames.map((name) => {
+    const listeners = SSE_EVENT_NAMES.map((name) => {
       const fn = handleNamed(name);
       source.addEventListener(name, fn as EventListener);
       return [name, fn] as const;
@@ -64,6 +63,10 @@ export function useSandboxSse(
     };
 
     source.onerror = () => {
+      if (source.readyState === EventSource.CLOSED) {
+        setState("idle");
+        return;
+      }
       setState((prev) => (prev === "idle" ? "idle" : "reconnecting"));
     };
 
